@@ -231,6 +231,7 @@ export interface FileMetadataInput {
   size: number;
   type: string;
   previewObjectUrl?: string;
+  file?: File;
 }
 
 export interface FileValidationPolicy {

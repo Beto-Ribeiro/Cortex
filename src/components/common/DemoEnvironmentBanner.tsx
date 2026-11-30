@@ -7,6 +7,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { roleLabelMap } from '@/lib/formatters';
+import { isSupabaseConfigured, SUPABASE_PROJECT_REF } from '@/lib/supabase';
 import type { UserRole } from '@/types/domain.types';
 
 const ROLE_HOME: Record<UserRole, string> = {
@@ -73,9 +74,14 @@ export function DemoEnvironmentBanner() {
     <Section variant="muted" paddingBlock={1.5} paddingInline={3} dividers={['bottom']}>
       <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
         <HStack gap={2} vAlign="center" wrap="wrap">
-          <Badge variant="warning" label="DEMO" />
+          <Badge
+            variant={isSupabaseConfigured ? 'success' : 'warning'}
+            label={isSupabaseConfigured ? 'SUPABASE' : 'DEMO'}
+          />
           <Text size="xsm" weight="semibold">
-            MODO DE DEMONSTRAÇÃO - DADOS NÃO PERSISTIDOS NO BACKEND
+            {isSupabaseConfigured
+              ? `ETAPA 2 • SUPABASE CONECTADO (${SUPABASE_PROJECT_REF})`
+              : 'MODO DE DEMONSTRAÇÃO - DADOS NÃO PERSISTIDOS NO BACKEND'}
           </Text>
           <Text size="xsm" color="secondary">
             {currentUser

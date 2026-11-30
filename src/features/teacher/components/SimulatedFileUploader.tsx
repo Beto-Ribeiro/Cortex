@@ -79,6 +79,7 @@ export function SimulatedFileUploader({
           size: selectedFile.size,
           type: selectedFile.type,
           previewObjectUrl: previewUrl,
+          file: selectedFile,
         },
         (pct) => setUploadPercent(pct),
       );
