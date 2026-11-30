@@ -1,0 +1,680 @@
+import type { Course, CourseModule, Lesson } from '@/types/domain.types';
+
+export const DEMO_COURSES_SEED: Course[] = [
+  {
+    id: 'course-react-arch',
+    slug: 'arquitetura-frontend-escalavel-react-19',
+    title: 'Arquitetura Frontend Escalável com React 19 e TypeScript',
+    subtitle: 'Separação de camadas, contratos de serviço e preparação para backends reais sem reescrever UI.',
+    description:
+      'Curso completo sobre como estruturar aplicações React 19 modernas utilizando inversão de dependência, contratos TypeScript desacoplados, design systems baseados em tokens e validação rigorosa de estados.',
+    categoryId: 'cat-arch',
+    teacherId: 'user-teacher-1',
+    level: 'intermediate',
+    status: 'published',
+    estimatedHours: 14,
+    thumbnailAccent: 'purple',
+    objectives: [
+      'Separar páginas visuais de fontes de dados por meio de contratos TypeScript.',
+      'Estruturar hooks de aplicação testáveis e previsíveis.',
+      'Tratar estados de carregamento, vazio, erro e indisponibilidade com elegância.',
+    ],
+    requirements: [
+      'Conhecimento básico de TypeScript e React.',
+      'Familiaridade com criação de componentes reutilizáveis.',
+    ],
+    badgeId: 'badge-frontend-architect',
+    createdAt: '2026-08-10T10:00:00.000Z',
+    updatedAt: '2026-11-20T14:00:00.000Z',
+  },
+  {
+    id: 'course-design-systems',
+    slug: 'design-systems-tokens-e-acessibilidade',
+    title: 'Design Systems na Prática com Tokens e Acessibilidade',
+    subtitle: 'Construa interfaces consistentes, responsivas desde 320px e acessíveis por teclado.',
+    description:
+      'Aprenda a governar tokens semânticos de cor, tipografia e espaçamento, projetar componentes compostos e auditar contraste e leitores de tela em temas escuros e claros.',
+    categoryId: 'cat-design',
+    teacherId: 'user-teacher-2',
+    level: 'beginner',
+    status: 'published',
+    estimatedHours: 10,
+    thumbnailAccent: 'teal',
+    objectives: [
+      'Dominar tokens semânticos em CSS e StyleX.',
+      'Aplicar padrões WAI-ARIA em diálogos, tabelas e navegação.',
+      'Garantir usabilidade fluida em dispositivos móveis a partir de 320px.',
+    ],
+    requirements: ['Noções básicas de HTML, CSS e interfaces web.'],
+    badgeId: 'badge-design-master',
+    createdAt: '2026-07-05T09:00:00.000Z',
+    updatedAt: '2026-11-10T11:00:00.000Z',
+  },
+  {
+    id: 'course-algorithms',
+    slug: 'algoritmos-e-estruturas-do-conhecimento',
+    title: 'Algoritmos e Estruturas do Conhecimento',
+    subtitle: 'Grafos, árvores de decisão e complexidade aplicados à engenharia cotidiana.',
+    description:
+      'Uma jornada rigorosa e intuitiva pelas estruturas de dados essenciais, análise assintótica e modelagem de grafos para sistemas de recomendação e busca.',
+    categoryId: 'cat-cs',
+    teacherId: 'user-teacher-1',
+    level: 'beginner',
+    status: 'published',
+    estimatedHours: 18,
+    thumbnailAccent: 'blue',
+    objectives: [
+      'Analisar complexidade de tempo e espaço com rigor.',
+      'Implementar buscas em largura, profundidade e ordenação topológica.',
+    ],
+    requirements: ['Lógica de programação básica.'],
+    createdAt: '2026-06-12T10:00:00.000Z',
+    updatedAt: '2026-10-30T16:00:00.000Z',
+  },
+  {
+    id: 'course-ai-prompts',
+    slug: 'engenharia-de-prompt-e-sistemas-cognitivos',
+    title: 'Engenharia de Prompt e Sistemas Cognitivos',
+    subtitle: 'Projete fluxos confiáveis com LLMs, avaliação estruturada e raciocínio verificável.',
+    description:
+      'Explore técnicas avançadas de especificação, decomposição de tarefas, grounding em documentos e avaliação determinística de respostas em aplicações inteligentes.',
+    categoryId: 'cat-ai',
+    teacherId: 'user-teacher-3',
+    level: 'advanced',
+    status: 'published',
+    estimatedHours: 12,
+    thumbnailAccent: 'cyan',
+    objectives: [
+      'Estruturar contratos de saída tipados para agentes.',
+      'Criar conjuntos de avaliação e critérios de qualidade.',
+    ],
+    requirements: ['Experiência prévia com APIs REST e TypeScript ou Python.'],
+    badgeId: 'badge-ai-pioneer',
+    createdAt: '2026-09-01T08:00:00.000Z',
+    updatedAt: '2026-11-25T09:00:00.000Z',
+  },
+  {
+    id: 'course-ux-research',
+    slug: 'ux-research-e-testes-de-usabilidade',
+    title: 'UX Research e Testes de Usabilidade Remotos',
+    subtitle: 'Valide hipóteses de produto antes de escrever linhas complexas de infraestrutura.',
+    description:
+      'Métodos práticos de entrevistas qualitativas, testes moderados com protótipos simulados e síntese de descobertas para times multidisciplinares.',
+    categoryId: 'cat-design',
+    teacherId: 'user-teacher-2',
+    level: 'intermediate',
+    status: 'published',
+    estimatedHours: 8,
+    thumbnailAccent: 'pink',
+    objectives: [
+      'Elaborar roteiros de teste sem vieses.',
+      'Documentar achados acionáveis para engenharia e design.',
+    ],
+    requirements: ['Interesse em experiência do usuário e produto digital.'],
+    createdAt: '2026-09-18T14:00:00.000Z',
+    updatedAt: '2026-11-18T18:00:00.000Z',
+  },
+  {
+    id: 'course-testing-patterns',
+    slug: 'padroes-de-testes-automatizados-frontend',
+    title: 'Padrões de Testes Automatizados no Frontend',
+    subtitle: 'Testes de unidade, integração de fluxos e acessibilidade com Vitest e Testing Library.',
+    description:
+      'Aprenda a escrever testes resilientes focados no comportamento do usuário, evitando fragilidade em refatorações e garantindo confiança no deploy.',
+    categoryId: 'cat-qa',
+    teacherId: 'user-teacher-1',
+    level: 'intermediate',
+    status: 'published',
+    estimatedHours: 9,
+    thumbnailAccent: 'green',
+    objectives: [
+      'Testar contratos de serviço e regras de negócio isoladas.',
+      'Validar fluxos completos com simulação controlada.',
+    ],
+    requirements: ['Conhecimentos básicos de React e JavaScript.'],
+    createdAt: '2026-10-03T11:00:00.000Z',
+    updatedAt: '2026-11-26T10:00:00.000Z',
+  },
+  {
+    id: 'course-microfrontends-draft',
+    slug: 'microfrontends-e-observabilidade-em-producao',
+    title: 'Microfrontends e Observabilidade em Produção',
+    subtitle: 'Curso em elaboração (Rascunho) — visível apenas para o professor autor e administradores.',
+    description:
+      'Arquitetura de composição distribuída, contratos de fronteira entre equipes e telemetria ponta a ponta.',
+    categoryId: 'cat-arch',
+    teacherId: 'user-teacher-1',
+    level: 'advanced',
+    status: 'draft',
+    estimatedHours: 16,
+    thumbnailAccent: 'orange',
+    objectives: [
+      'Avaliar quando adotar ou evitar microfrontends.',
+      'Definir observabilidade centrada no usuário.',
+    ],
+    requirements: ['Experiência sólida em arquitetura web.'],
+    moderationNote: 'Aguardando inclusão do módulo prático 2 antes da publicação.',
+    createdAt: '2026-11-15T10:00:00.000Z',
+    updatedAt: '2026-11-29T14:05:00.000Z',
+  },
+  {
+    id: 'course-legacy-archived',
+    slug: 'introducao-web-classica-edicao-2023',
+    title: 'Introdução ao Desenvolvimento Web Clássico (Edição 2023)',
+    subtitle: 'Curso arquivado para demonstração de histórico e moderação administrativa.',
+    description:
+      'Material histórico sobre fundamentos da web de 2023, mantido apenas em arquivo para alunos concluintes e auditoria.',
+    categoryId: 'cat-logic',
+    teacherId: 'user-teacher-3',
+    level: 'beginner',
+    status: 'archived',
+    estimatedHours: 6,
+    thumbnailAccent: 'gray',
+    objectives: ['Compreender a evolução da web semântica.'],
+    requirements: ['Nenhum requisito prévio.'],
+    moderationNote: 'Arquivado após substituição pelas trilhas atualizadas de 2026.',
+    createdAt: '2023-05-10T10:00:00.000Z',
+    updatedAt: '2026-06-01T12:00:00.000Z',
+  },
+];
+
+export const DEMO_MODULES_SEED: CourseModule[] = [
+  // course-react-arch (4 lessons total -> Lucas completed 3 = 75%!)
+  {
+    id: 'mod-react-1',
+    courseId: 'course-react-arch',
+    title: 'Módulo 1: Fundamentos da Arquitetura em Camadas',
+    description: 'Desacoplando UI de serviços e dados simulados.',
+    order: 1,
+    lessons: [],
+  },
+  {
+    id: 'mod-react-2',
+    courseId: 'course-react-arch',
+    title: 'Módulo 2: Contratos, Estados e Evolução',
+    description: 'Preparando o frontend para integração futura sem reescrita.',
+    order: 2,
+    lessons: [],
+  },
+  // course-design-systems (4 lessons -> Lucas completed 4 = 100%)
+  {
+    id: 'mod-ds-1',
+    courseId: 'course-design-systems',
+    title: 'Módulo 1: Tokens Semânticos e Temas',
+    description: 'Cores, superfícies, elevação e tipografia no tema Gothic.',
+    order: 1,
+    lessons: [],
+  },
+  {
+    id: 'mod-ds-2',
+    courseId: 'course-design-systems',
+    title: 'Módulo 2: Acessibilidade e Responsividade Real',
+    description: 'Teclado, leitores de tela e layouts a partir de 320px.',
+    order: 2,
+    lessons: [],
+  },
+  // course-algorithms (4 lessons -> Lucas completed 1 = 25%)
+  {
+    id: 'mod-alg-1',
+    courseId: 'course-algorithms',
+    title: 'Módulo 1: Complexidade e Estruturas Lineares',
+    order: 1,
+    lessons: [],
+  },
+  {
+    id: 'mod-alg-2',
+    courseId: 'course-algorithms',
+    title: 'Módulo 2: Árvores e Grafos',
+    order: 2,
+    lessons: [],
+  },
+  // course-ai-prompts (3 lessons -> not enrolled by Lucas)
+  {
+    id: 'mod-ai-1',
+    courseId: 'course-ai-prompts',
+    title: 'Módulo 1: Arquitetura de Prompts e Contexto',
+    order: 1,
+    lessons: [],
+  },
+  // course-ux-research (3 lessons -> includes 1 unavailable lesson!)
+  {
+    id: 'mod-ux-1',
+    courseId: 'course-ux-research',
+    title: 'Módulo 1: Planejamento de Pesquisa e Testes',
+    order: 1,
+    lessons: [],
+  },
+  // course-testing-patterns (3 lessons -> Lucas enrolled with 0%)
+  {
+    id: 'mod-qa-1',
+    courseId: 'course-testing-patterns',
+    title: 'Módulo 1: Pirâmide de Testes Moderna',
+    order: 1,
+    lessons: [],
+  },
+  // course-microfrontends-draft (2 lessons)
+  {
+    id: 'mod-mf-1',
+    courseId: 'course-microfrontends-draft',
+    title: 'Módulo 1: Fronteiras de Domínio (Rascunho)',
+    order: 1,
+    lessons: [],
+  },
+  // course-legacy-archived (2 lessons)
+  {
+    id: 'mod-leg-1',
+    courseId: 'course-legacy-archived',
+    title: 'Módulo 1: História da Web Semântica',
+    order: 1,
+    lessons: [],
+  },
+];
+
+export const DEMO_LESSONS_SEED: Lesson[] = [
+  // course-react-arch
+  {
+    id: 'les-react-1',
+    moduleId: 'mod-react-1',
+    courseId: 'course-react-arch',
+    title: 'Por que separar UI de infraestrutura?',
+    summary: 'Introdução ao padrão Página -> Hook -> Contrato -> Implementação.',
+    order: 1,
+    contentType: 'video',
+    durationMinutes: 18,
+    videoUrl: 'demo://cortex-stream/react-arch-01',
+    textContent: 'Nesta aula exploramos como manter componentes visuais agnósticos à origem dos dados.',
+    isPreviewFree: true,
+    materials: [
+      {
+        id: 'mat-react-1',
+        lessonId: 'les-react-1',
+        title: 'Diagrama de Camadas Frontend (PDF Demo)',
+        filename: 'diagrama-camadas-cortex.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 1450000,
+        isSimulated: true,
+        createdAt: '2026-08-10T10:00:00.000Z',
+      },
+    ],
+  },
+  {
+    id: 'les-react-2',
+    moduleId: 'mod-react-1',
+    courseId: 'course-react-arch',
+    title: 'Definindo Contratos TypeScript Resilientes',
+    summary: 'Guia textual completo com exemplos de interfaces de serviço.',
+    order: 2,
+    contentType: 'text',
+    durationMinutes: 15,
+    textContent: `## Contratos como Fronteira Arquitetural
+
+Quando uma aplicação nasce primeiro pelo frontend, a tentação comum é importar arrays estáticos diretamente nas telas.
+
+### Regra de Ouro
+- **Componentes** falam apenas com **hooks**.
+- **Hooks** consomem apenas **interfaces de serviço** (\`CourseService\`, \`AuthService\`).
+- **Implementações Mock** simulam latência e mutação sem vazar detalhes para a UI.
+
+\`\`\`ts
+export interface CourseService {
+  listPublicCourses(filter?: CourseFilterInput): Promise<CourseSummary[]>;
+}
+\`\`\`
+
+> Na Etapa 2, basta trocar a implementação no registro de serviços sem alterar uma única página.`,
+    isPreviewFree: true,
+    materials: [],
+  },
+  {
+    id: 'les-react-3',
+    moduleId: 'mod-react-2',
+    courseId: 'course-react-arch',
+    title: 'Kit de Arquitetura e Checklist de Migração',
+    summary: 'Aula em formato de arquivo para download e revisão de boas práticas.',
+    order: 1,
+    contentType: 'file',
+    durationMinutes: 12,
+    textContent: 'Baixe o pacote de referência com o checklist de revisão arquitetural.',
+    isPreviewFree: false,
+    materials: [
+      {
+        id: 'mat-react-2',
+        lessonId: 'les-react-3',
+        title: 'Checklist de Desacoplamento Etapa 1 -> Etapa 2',
+        filename: 'checklist-arquitetura-cortex.md',
+        mimeType: 'text/markdown',
+        sizeBytes: 48200,
+        isSimulated: true,
+        createdAt: '2026-08-12T10:00:00.000Z',
+      },
+    ],
+  },
+  {
+    id: 'les-react-4',
+    moduleId: 'mod-react-2',
+    courseId: 'course-react-arch',
+    title: 'Estados de Loading, Empty, Error e Conteúdo Indisponível',
+    summary: 'Aula mista (vídeo + leitura + anexo) — conclua esta aula para liberar o Badge do curso!',
+    order: 2,
+    contentType: 'mixed',
+    durationMinutes: 25,
+    videoUrl: 'demo://cortex-stream/react-arch-04',
+    textContent: `## Projetando Interfaces à Prova de Falhas
+
+Interfaces profissionais tratam os 4 estados fundamentais de qualquer consulta assíncrona:
+
+1. **Carregamento**: \`Skeleton\` com geometria fiel ao conteúdo final.
+2. **Vazio**: \`EmptyState\` com explicação clara e próximo passo.
+3. **Erro**: \`Banner\` acionável com botão de nova tentativa.
+4. **Indisponível**: Fallback amigável que não quebra a navegação do curso.
+
+Conclua esta última aula no botão abaixo para completar 100% do curso e conquistar o badge **Arquiteto do Córtex**!`,
+    isPreviewFree: false,
+    materials: [
+      {
+        id: 'mat-react-3',
+        lessonId: 'les-react-4',
+        title: 'Matriz de Estados de UI (Guia Rápido)',
+        filename: 'matriz-estados-ui.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 980000,
+        isSimulated: true,
+        createdAt: '2026-08-14T10:00:00.000Z',
+      },
+    ],
+  },
+
+  // course-design-systems
+  {
+    id: 'les-ds-1',
+    moduleId: 'mod-ds-1',
+    courseId: 'course-design-systems',
+    title: 'Anatomia de um Design Token Semântico',
+    summary: 'Por que evitar cores hexadecimais diretas nos componentes.',
+    order: 1,
+    contentType: 'video',
+    durationMinutes: 20,
+    videoUrl: 'demo://cortex-stream/ds-01',
+    textContent: 'Entenda a diferença entre tokens primitivos e tokens semânticos.',
+    isPreviewFree: true,
+    materials: [],
+  },
+  {
+    id: 'les-ds-2',
+    moduleId: 'mod-ds-1',
+    courseId: 'course-design-systems',
+    title: 'Temas Escuros Atmosféricos e Contraste WCAG',
+    summary: 'Estudo aprofundado sobre superfícies, bordas sutis e legibilidade.',
+    order: 2,
+    contentType: 'text',
+    durationMinutes: 16,
+    textContent: `## Contraste em Temas Escuros
+
+Um erro comum em interfaces escuras é usar preto puro (\`#000000\`) com branco puro (\`#ffffff\`), gerando fadiga visual.
+
+Em temas como o **Astryx Gothic**, trabalhamos com camadas sutis de elevação:
+- Fundo base profundo (*wash*)
+- Superfícies de cards e painéis (*surface* / *elevated*)
+- Bordas discretas com transparência controlada
+- Contraste mínimo de **4.5:1** para textos de corpo.`,
+    isPreviewFree: false,
+    materials: [],
+  },
+  {
+    id: 'les-ds-3',
+    moduleId: 'mod-ds-2',
+    courseId: 'course-design-systems',
+    title: 'Navegação por Teclado e Foco Visível',
+    summary: 'Garantindo que formulários, modais e menus funcionem sem mouse.',
+    order: 1,
+    contentType: 'mixed',
+    durationMinutes: 22,
+    videoUrl: 'demo://cortex-stream/ds-03',
+    textContent: 'Boas práticas de armadilha de foco em modais e leitura de status em formulários.',
+    isPreviewFree: false,
+    materials: [
+      {
+        id: 'mat-ds-1',
+        lessonId: 'les-ds-3',
+        title: 'Guia de Atalhos WAI-ARIA',
+        filename: 'guia-wai-aria-teclado.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 620000,
+        isSimulated: true,
+        createdAt: '2026-07-08T10:00:00.000Z',
+      },
+    ],
+  },
+  {
+    id: 'les-ds-4',
+    moduleId: 'mod-ds-2',
+    courseId: 'course-design-systems',
+    title: 'Auditoria Responsiva a partir de 320px',
+    summary: 'Checklist prático para layouts fluidos sem rolagem horizontal.',
+    order: 2,
+    contentType: 'file',
+    durationMinutes: 14,
+    textContent: 'Utilize o material anexo para auditar cada tela em viewports estreitas.',
+    isPreviewFree: false,
+    materials: [
+      {
+        id: 'mat-ds-2',
+        lessonId: 'les-ds-4',
+        title: 'Planilha de Auditoria 320px',
+        filename: 'auditoria-responsiva-320px.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 510000,
+        isSimulated: true,
+        createdAt: '2026-07-10T10:00:00.000Z',
+      },
+    ],
+  },
+
+  // course-algorithms
+  {
+    id: 'les-alg-1',
+    moduleId: 'mod-alg-1',
+    courseId: 'course-algorithms',
+    title: 'Notação Big-O sem Mistérios',
+    summary: 'Como medir o crescimento de algoritmos no mundo real.',
+    order: 1,
+    contentType: 'video',
+    durationMinutes: 24,
+    videoUrl: 'demo://cortex-stream/alg-01',
+    isPreviewFree: true,
+    materials: [],
+  },
+  {
+    id: 'les-alg-2',
+    moduleId: 'mod-alg-1',
+    courseId: 'course-algorithms',
+    title: 'Listas, Pilhas e Filas na Prática',
+    summary: 'Estruturas lineares e seus casos de uso em editores e navegadores.',
+    order: 2,
+    contentType: 'text',
+    durationMinutes: 18,
+    textContent: 'Histórico de navegação usa pilhas; filas de processamento usam buffers FIFO.',
+    isPreviewFree: false,
+    materials: [],
+  },
+  {
+    id: 'les-alg-3',
+    moduleId: 'mod-alg-2',
+    courseId: 'course-algorithms',
+    title: 'Árvores de Busca e Balanceamento',
+    summary: 'Por que índices de banco de dados amam árvores B+.',
+    order: 1,
+    contentType: 'mixed',
+    durationMinutes: 28,
+    videoUrl: 'demo://cortex-stream/alg-03',
+    textContent: 'Visualizando rotações e profundidade logarítmica.',
+    isPreviewFree: false,
+    materials: [],
+  },
+  {
+    id: 'les-alg-4',
+    moduleId: 'mod-alg-2',
+    courseId: 'course-algorithms',
+    title: 'Grafos e Trilhas de Aprendizagem',
+    summary: 'Modelando pré-requisitos de cursos como um DAG (Grafo Acíclico Dirigido).',
+    order: 2,
+    contentType: 'text',
+    durationMinutes: 20,
+    textContent: 'Ordenação topológica aplicada à recomendação sequencial de módulos.',
+    isPreviewFree: false,
+    materials: [],
+  },
+
+  // course-ai-prompts
+  {
+    id: 'les-ai-1',
+    moduleId: 'mod-ai-1',
+    courseId: 'course-ai-prompts',
+    title: 'Especificação Clara e Contratos de Saída',
+    summary: 'Reduzindo ambiguidade em fluxos de IA generativa.',
+    order: 1,
+    contentType: 'video',
+    durationMinutes: 22,
+    videoUrl: 'demo://cortex-stream/ai-01',
+    isPreviewFree: true,
+    materials: [],
+  },
+  {
+    id: 'les-ai-2',
+    moduleId: 'mod-ai-1',
+    courseId: 'course-ai-prompts',
+    title: 'Grounding e Verificação Baseada em Evidências',
+    summary: 'Como impedir alucinações em assistentes técnicos.',
+    order: 2,
+    contentType: 'text',
+    durationMinutes: 19,
+    textContent: 'Técnicas de citação direta e validação cruzada contra fontes primárias.',
+    isPreviewFree: false,
+    materials: [],
+  },
+  {
+    id: 'les-ai-3',
+    moduleId: 'mod-ai-1',
+    courseId: 'course-ai-prompts',
+    title: 'Caderno de Experimentos e Métricas',
+    summary: 'Planilha e guia de avaliação para suítes de prompts.',
+    order: 3,
+    contentType: 'file',
+    durationMinutes: 15,
+    isPreviewFree: false,
+    materials: [
+      {
+        id: 'mat-ai-1',
+        lessonId: 'les-ai-3',
+        title: 'Template de Avaliação Cognitiva',
+        filename: 'template-evals-cortex.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 740000,
+        isSimulated: true,
+        createdAt: '2026-09-02T10:00:00.000Z',
+      },
+    ],
+  },
+
+  // course-ux-research (contains an unavailable content lesson!)
+  {
+    id: 'les-ux-1',
+    moduleId: 'mod-ux-1',
+    courseId: 'course-ux-research',
+    title: 'Definindo Perguntas de Pesquisa sem Viés',
+    summary: 'Como ouvir usuários sem induzir respostas.',
+    order: 1,
+    contentType: 'video',
+    durationMinutes: 16,
+    videoUrl: 'demo://cortex-stream/ux-01',
+    isPreviewFree: true,
+    materials: [],
+  },
+  {
+    id: 'les-ux-2',
+    moduleId: 'mod-ux-1',
+    courseId: 'course-ux-research',
+    title: 'Gravação de Sessão Moderada (Recurso em Manutenção)',
+    summary: 'Aula marcada propositalmente como conteúdo temporariamente indisponível.',
+    order: 2,
+    contentType: 'video',
+    durationMinutes: 25,
+    isPreviewFree: false,
+    isUnavailable: true,
+    unavailableReason:
+      'Mídia de demonstração marcada como temporariamente indisponível para validar o estado resiliente do player.',
+    materials: [],
+  },
+  {
+    id: 'les-ux-3',
+    moduleId: 'mod-ux-1',
+    courseId: 'course-ux-research',
+    title: 'Relatório de Síntese e Priorização',
+    summary: 'Transformando observações qualitativas em melhorias de interface.',
+    order: 3,
+    contentType: 'text',
+    durationMinutes: 14,
+    textContent: 'Matriz de impacto vs. frequência para priorização de achados.',
+    isPreviewFree: false,
+    materials: [],
+  },
+
+  // course-testing-patterns
+  {
+    id: 'les-qa-1',
+    moduleId: 'mod-qa-1',
+    courseId: 'course-testing-patterns',
+    title: 'Testando Contratos de Serviço e Mocks',
+    summary: 'Garantindo que implementações mock e futuras implementações reais falem a mesma língua.',
+    order: 1,
+    contentType: 'text',
+    durationMinutes: 18,
+    textContent: 'Escreva testes contra o contrato para proteger futuras substituições de backend.',
+    isPreviewFree: true,
+    materials: [],
+  },
+  {
+    id: 'les-qa-2',
+    moduleId: 'mod-qa-1',
+    courseId: 'course-testing-patterns',
+    title: 'Testando Formulários e Estados de Erro no React 19',
+    summary: 'Boas práticas com Testing Library focadas em acessibilidade.',
+    order: 2,
+    contentType: 'mixed',
+    durationMinutes: 20,
+    videoUrl: 'demo://cortex-stream/qa-02',
+    textContent: 'Sempre selecione inputs pelos seus labels acessíveis (ex.: getByLabelText).',
+    isPreviewFree: false,
+    materials: [],
+  },
+
+  // course-microfrontends-draft
+  {
+    id: 'les-mf-1',
+    moduleId: 'mod-mf-1',
+    courseId: 'course-microfrontends-draft',
+    title: 'Mapeando Contextos Delimitados (Rascunho)',
+    summary: 'Aula inicial em rascunho.',
+    order: 1,
+    contentType: 'text',
+    durationMinutes: 15,
+    textContent: 'Conteúdo em elaboração pelo Prof. Rafael Mendes.',
+    isPreviewFree: false,
+    materials: [],
+  },
+
+  // course-legacy-archived
+  {
+    id: 'les-leg-1',
+    moduleId: 'mod-leg-1',
+    courseId: 'course-legacy-archived',
+    title: 'Introdução ao HTML Semântico (Arquivo 2023)',
+    summary: 'Aula histórica mantida em modo arquivado.',
+    order: 1,
+    contentType: 'text',
+    durationMinutes: 12,
+    textContent: 'Conteúdo histórico arquivado.',
+    isPreviewFree: true,
+    materials: [],
+  },
+];

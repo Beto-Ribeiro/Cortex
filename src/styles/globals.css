@@ -1,0 +1,10 @@
+@import '@astryxdesign/core/reset.css';
+@import '@astryxdesign/core/astryx.css';
+
+/* Gothic theme atmospheric background & smooth scroll */
+html,
+body {
+  min-height: 100%;
+  background-color: var(--color-background-wash, #0f1117);
+  color: var(--color-text-primary, #f4f4f6);
+}
