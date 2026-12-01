@@ -33,7 +33,7 @@ const statusVariantMap = {
 } as const;
 
 export function TeacherDashboardPage() {
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const [metrics, setMetrics] = useState<TeacherDashboardMetrics | null>(null);
   const [courses, setCourses] = useState<CourseSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -59,14 +59,16 @@ export function TeacherDashboardPage() {
 
   useEffect(() => {
     void loadData();
-  }, [loadData, demoVersion]);
+  }, [loadData]);
 
   return (
     <VStack gap={5}>
       <PageHeader
         title={`Estúdio Docente — ${currentUser?.name ?? 'Professor'}`}
-        subtitle="Crie cursos, estruture módulos, anexe materiais simulados e acompanhe o engajamento."
-        actions={<Button variant="primary" label="Criar Novo Curso" href="/professor/cursos/novo" />}
+        subtitle="Crie cursos, estruture módulos, anexe materiais complementares e acompanhe o engajamento das suas turmas."
+        actions={
+          <Button variant="primary" label="Criar Novo Curso" href="/professor/cursos/novo" />
+        }
       />
 
       <DataStateWrapper
@@ -86,7 +88,7 @@ export function TeacherDashboardPage() {
                 badgeVariant="purple"
               />
               <StatMetricCard
-                label="Alunos Únicos (Sim.)"
+                label="Alunos Únicos"
                 value={metrics.totalUniqueStudents}
                 helperText={`${metrics.totalEnrollments} matrícula(s) ativa(s)`}
                 badgeLabel="Engajamento"
@@ -118,7 +120,11 @@ export function TeacherDashboardPage() {
                 <VStack gap={2}>
                   <Text color="secondary">Você ainda não criou cursos.</Text>
                   <HStack>
-                    <Button variant="primary" label="Criar Primeiro Curso" href="/professor/cursos/novo" />
+                    <Button
+                      variant="primary"
+                      label="Criar Primeiro Curso"
+                      href="/professor/cursos/novo"
+                    />
                   </HStack>
                 </VStack>
               </Card>
@@ -174,7 +180,7 @@ export function TeacherDashboardPage() {
 }
 
 export function TeacherCoursesPage() {
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const showToast = useToast();
   const [courses, setCourses] = useState<CourseSummary[]>([]);
   const [statusFilter, setStatusFilter] = useState<CourseStatus | 'all'>('all');
@@ -201,7 +207,7 @@ export function TeacherCoursesPage() {
 
   useEffect(() => {
     void loadCourses();
-  }, [loadCourses, demoVersion]);
+  }, [loadCourses]);
 
   async function handleStatusToggle(course: CourseSummary, nextStatus: CourseStatus) {
     try {
@@ -222,8 +228,8 @@ export function TeacherCoursesPage() {
   return (
     <VStack gap={5}>
       <PageHeader
-        title="Meus Cursos (Docente)"
-        subtitle="Gerencie rascunhos, publicações simuladas e estrutura curricular."
+        title="Meus Cursos"
+        subtitle="Gerencie rascunhos, publicações ativas e estrutura curricular."
         actions={<Button variant="primary" label="Novo Curso" href="/professor/cursos/novo" />}
       />
 
@@ -305,7 +311,7 @@ export function TeacherCoursesPage() {
                     <Button
                       size="sm"
                       variant="secondary"
-                      label="Publicar (Demo)"
+                      label="Publicar"
                       onClick={() => void handleStatusToggle(course, 'published')}
                     />
                   ) : (
@@ -327,7 +333,7 @@ export function TeacherCoursesPage() {
 }
 
 export function TeacherStudentsPage() {
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const [courses, setCourses] = useState<CourseSummary[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<string>('all');
   const [rows, setRows] = useState<Array<EnrollmentWithStudent & { courseTitle: string }>>([]);
@@ -362,7 +368,7 @@ export function TeacherStudentsPage() {
 
   useEffect(() => {
     void loadStudents();
-  }, [loadStudents, demoVersion]);
+  }, [loadStudents]);
 
   const columns = [
     {
@@ -403,7 +409,7 @@ export function TeacherStudentsPage() {
     <VStack gap={5}>
       <PageHeader
         title="Alunos Matriculados"
-        subtitle="Acompanhe o progresso individual dos alunos em seus cursos (dados simulados)."
+        subtitle="Acompanhe o progresso individual dos alunos em seus cursos."
       />
 
       <Selector
@@ -422,7 +428,7 @@ export function TeacherStudentsPage() {
         error={error}
         isEmpty={rows.length === 0}
         emptyTitle="Nenhum aluno matriculado"
-        emptyDescription="Matricule um aluno pelo catálogo ou aguarde novas matrículas simuladas."
+        emptyDescription="Os alunos que se matricularem nos seus cursos publicados serão exibidos aqui."
         onRetry={() => void loadStudents()}
       >
         <Card padding={3}>
@@ -434,7 +440,7 @@ export function TeacherStudentsPage() {
 }
 
 export function TeacherMetricsPage() {
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const [metrics, setMetrics] = useState<TeacherDashboardMetrics | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -455,13 +461,13 @@ export function TeacherMetricsPage() {
 
   useEffect(() => {
     void loadMetrics();
-  }, [loadMetrics, demoVersion]);
+  }, [loadMetrics]);
 
   return (
     <VStack gap={5}>
       <PageHeader
-        title="Indicadores Simulados do Professor"
-        subtitle="Métricas agregadas de conclusão e retenção por curso."
+        title="Indicadores do Professor"
+        subtitle="Métricas agregadas de matrículas, alunos únicos e conclusão por curso."
       />
 
       <DataStateWrapper
@@ -469,6 +475,7 @@ export function TeacherMetricsPage() {
         error={error}
         isEmpty={!metrics || metrics.courseStats.length === 0}
         emptyTitle="Sem dados para indicadores"
+        emptyDescription="Crie um curso para acompanhar suas métricas de ensino."
         onRetry={() => void loadMetrics()}
       >
         {metrics && (

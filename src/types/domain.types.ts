@@ -48,8 +48,8 @@ export interface CourseMaterial {
   filename: string;
   mimeType: string;
   sizeBytes: number;
-  previewUrl?: string;
-  isSimulated: true;
+  storagePath?: string;
+  downloadUrl?: string;
   createdAt: string;
 }
 
@@ -148,7 +148,16 @@ export interface AuditLogEntry {
   actorName: string;
   actorRole: UserRole | 'system';
   action: string;
-  targetType: 'auth' | 'user' | 'course' | 'module' | 'lesson' | 'enrollment' | 'badge' | 'category' | 'settings';
+  targetType:
+    | 'auth'
+    | 'user'
+    | 'course'
+    | 'module'
+    | 'lesson'
+    | 'enrollment'
+    | 'badge'
+    | 'category'
+    | 'settings';
   targetId?: string;
   details: string;
 }
@@ -157,25 +166,24 @@ export interface PlatformSettings {
   platformName: string;
   allowSelfRegistration: boolean;
   requireModerationBeforePublish: boolean;
-  openDemoEnrollments: boolean;
+  openEnrollments: boolean;
   maintenanceBannerMessage: string;
   isMaintenanceBannerEnabled: boolean;
 }
 
-export interface SimulatedSession {
-  isDemoSession: true;
+export interface AuthSession {
   activeUserId: string;
+  email: string;
   role: UserRole;
   startedAt: string;
-  isExpired: boolean;
 }
 
-export interface SimulatedFileAsset {
+export interface UploadedFileAsset {
   id: string;
+  storagePath: string;
   filename: string;
   mimeType: string;
   sizeBytes: number;
-  previewUrl?: string;
+  publicUrl: string;
   uploadedAt: string;
-  isSimulated: true;
 }

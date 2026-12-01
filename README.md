@@ -1,43 +1,46 @@
-# Cortex LMS — Etapa 1 (Frontend em Modo de Demonstração)
+# Cortex LMS — Plataforma Educacional (Produção)
 
-> **AVISO:** `MODO DE DEMONSTRAÇÃO - DADOS NÃO PERSISTIDOS NO BACKEND`  
-> Este repositório contém exclusivamente a **Etapa 1 (Frontend)** da plataforma educacional **Cortex**, construída com **React 19**, **TypeScript**, **Astryx Design System (`@astryxdesign/theme-gothic`)** e **StyleX**.  
-> Não há conexão, cliente, chaves ou variáveis do Supabase nesta etapa. Toda a futura integração com Supabase está documentada em [docs/ETAPA_2_BACKEND_SUPABASE_PLANEJAMENTO.md](docs/ETAPA_2_BACKEND_SUPABASE_PLANEJAMENTO.md) e marcada como `PLANEJADO PARA A ETAPA 2 - NÃO IMPLEMENTADO`.
+Plataforma completa de ensino e aprendizagem (**LMS**) construída com **React 19**, **TypeScript**, **Astryx Design System (`@astryxdesign/theme-gothic`)**, **StyleX**, **Supabase** (Auth, PostgreSQL com RLS e Storage) e **Vercel** (SPA + Serverless Functions).
 
-## Tecnologias Utilizadas
+## Arquitetura
 
-- **React 19** + **TypeScript** + **Vite**
-- **React Router v7** (roteamento SPA + `vercel.json` pronto para preview na Vercel)
-- **Astryx Design System** (`@astryxdesign/core`, `@astryxdesign/theme-gothic`, `@astryxdesign/cli`)
-- **StyleX** (`@stylexjs/stylex` + `@stylexjs/unplugin`)
-- **Vitest** + **Testing Library** (testes unitários e de integração)
+- **Frontend:** React 19 + TypeScript + Vite + React Router v7 + Astryx Design System (`@astryxdesign/core`)
+- **Backend / Banco / Storage:** Supabase Auth + PostgreSQL (Row Level Security, Triggers e RPCs) + Supabase Storage (`course-materials`, `course-thumbnails`, `avatars`)
+- **APIs Serverless (Vercel):**
+  - `GET /api/health` — Diagnóstico de conectividade com o Supabase e prontidão do schema SQL
+  - `POST / PATCH /api/admin/users` — Criação e sincronização administrativa segura de contas usando `SUPABASE_SERVICE_ROLE_KEY`
 
-## Arquitetura de Serviços Desacoplada
+## Configuração no Supabase
 
-Todas as páginas e componentes consomem exclusivamente **contratos TypeScript** (`src/services/contracts/`) via `src/services/service-registry.ts`:
+1. No painel do **Supabase** -> **SQL Editor**, execute o script completo e idempotente:
+   - [`supabase/migrations/20261201000003_production_backend_hardening.sql`](supabase/migrations/20261201000003_production_backend_hardening.sql)
+   - Esse script cria todas as tabelas, índices de chave estrangeira, políticas RLS otimizadas, buckets do Storage, funções agregadas públicas e remove eventuais contas `@demo.local` antigas.
+2. Para promover sua conta principal a **Administrador**, cadastre-se em `/cadastro` e execute no **SQL Editor** do Supabase:
+   ```sql
+   update public.profiles
+   set role = 'admin', status = 'active'
+   where email = 'seu-email@dominio.com';
+   ```
 
-```text
-Página / Componente -> Hook / Contexto -> Contrato (src/services/contracts) -> Mock*Service (Etapa 1)
-```
+## Variáveis de Ambiente na Vercel
 
-O `localStorage` (`cortex_demo_state_v1`) é utilizado **somente como persistência temporária de demonstração**, totalmente isolado em `src/services/mock/mock-storage.adapter.ts`.
+Em **Project Settings -> Environment Variables** na Vercel (Production, Preview e Development), configure:
 
-## Contas Fictícias de Demonstração
+| Variável | Escopo | Descrição |
+| :--- | :--- | :--- |
+| `VITE_SUPABASE_URL` | Público | URL do projeto Supabase (`https://<ref>.supabase.co`) |
+| `VITE_SUPABASE_ANON_KEY` | Público | Chave pública `anon` ou `publishable` (também aceita `VITE_SUPABASE_PUBLISHABLE_KEY` ou variáveis da integração oficial Supabase-Vercel) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Servidor (Vercel) | Chave secreta `service_role` usada exclusivamente pelas funções em `/api/admin/users` (nunca prefixe com `VITE_`) |
 
-Acesse `/demo` ou use a barra superior de demonstração para alternar com 1 clique:
-
-- **Aluno principal:** `aluno@demo.local` (cursos em 100%, 75%, 25% e 0% — conclua a última aula do curso de Arquitetura React 19 para desbloquear um badge ao vivo)
-- **Aluna sem matrículas (Empty States):** `camila.aluna@demo.local`
-- **Professor:** `professor@demo.local`
-- **Administrador:** `admin@demo.local`
+> **Importante:** No Vite, variáveis públicas são injetadas durante o `npm run build`. Após adicionar ou alterar variáveis na Vercel, execute um **Redeploy** para gerar o bundle conectado ao seu projeto Supabase.
 
 ## Comandos Disponíveis
 
 ```bash
 npm install
-npm run dev        # Servidor de desenvolvimento Vite
+npm run dev        # Ambiente local de desenvolvimento
 npm run typecheck  # Verificação estrita de tipos TypeScript
-npm run lint       # ESLint
-npm run test       # Suíte de testes Vitest
-npm run build      # Build de produção
+npm run lint       # Verificação ESLint
+npm run test       # Suíte de testes automatizados (Vitest)
+npm run build      # Build de produção para Vercel
 ```

@@ -9,6 +9,11 @@ vi.mock('@stylexjs/stylex', async (importOriginal) => {
   };
 });
 
+Object.defineProperty(window, 'scrollTo', {
+  value: () => {},
+  writable: true,
+});
+
 beforeEach(() => {
   localStorage.clear();
 });

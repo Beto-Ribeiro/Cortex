@@ -1,199 +1,274 @@
+import type { User as SupabaseAuthUser } from '@supabase/supabase-js';
 import { getSupabaseClient } from '@/lib/supabase';
 import type { AuthService } from '@/services/contracts/auth.service';
-import { mockStorage } from '@/services/mock/mock-storage.adapter';
-import type { SimulatedSession, UserRole } from '@/types/domain.types';
-import type { RegisterUserInput } from '@/types/dto.types';
+import type { AuthSession, UserRole, UserStatus } from '@/types/domain.types';
+import type { RegisterUserInput, RegisterUserResult } from '@/types/dto.types';
+import { recordAuditLog } from './audit-logger';
 
-const DEMO_PASSWORD = 'CortexDemo@2026';
+interface ProfileAuthRow {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  status: UserStatus;
+}
 
-const DEMO_EMAIL_BY_ROLE: Record<UserRole, string> = {
-  student: 'aluno@demo.local',
-  teacher: 'professor@demo.local',
-  admin: 'admin@demo.local',
-};
+function translateAuthError(message?: string): string {
+  const raw = (message ?? '').trim();
+  const lower = raw.toLowerCase();
 
-const DEMO_USER_ID_BY_EMAIL: Record<string, string> = {
-  'admin@demo.local': 'user-admin-1',
-  'professor@demo.local': 'user-teacher-1',
-  'marina.docente@demo.local': 'user-teacher-2',
-  'carlos.docente@demo.local': 'user-teacher-3',
-  'aluno@demo.local': 'user-student-1',
-  'beatriz.aluna@demo.local': 'user-student-2',
-  'gabriel.aluno@demo.local': 'user-student-3',
-  'camila.aluna@demo.local': 'user-student-4',
-  'diego.aluno@demo.local': 'user-student-5',
-};
+  if (lower.includes('invalid login credentials')) {
+    return 'E-mail ou senha incorretos.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Confirme seu endereço de e-mail antes de entrar. Verifique sua caixa de entrada.';
+  }
+  if (lower.includes('user already registered')) {
+    return 'Este endereço de e-mail já está cadastrado.';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'A senha deve conter pelo menos 6 caracteres.';
+  }
+  if (lower.includes('user is banned')) {
+    return 'Sua conta está suspensa. Entre em contato com a administração.';
+  }
+  if (lower.includes('rate limit') || lower.includes('for security purposes')) {
+    return 'Muitas tentativas em sequência. Aguarde alguns instantes e tente novamente.';
+  }
+  return raw || 'Não foi possível concluir a operação de autenticação.';
+}
 
-function mapSupabaseUserToSession(
-  sbUser: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null,
-): SimulatedSession | null {
+async function resolveSessionForUser(sbUser: SupabaseAuthUser | null): Promise<AuthSession | null> {
   if (!sbUser) return null;
-  const metaRole = sbUser.user_metadata?.role as UserRole | undefined;
-  const role: UserRole =
-    metaRole === 'admin' || metaRole === 'teacher' || metaRole === 'student'
-      ? metaRole
-      : 'student';
+
+  const supabase = getSupabaseClient();
+  const { data: existingProfile, error } = await supabase
+    .from('profiles')
+    .select('id, name, email, role, status')
+    .eq('id', sbUser.id)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(
+      `Erro ao consultar perfil do usuário no banco de dados: ${error.message}`,
+    );
+  }
+
+  let profile = existingProfile as ProfileAuthRow | null;
+
+  if (!profile) {
+    const fallbackName =
+      (sbUser.user_metadata?.name as string | undefined)?.trim() ||
+      sbUser.email?.split('@')[0] ||
+      'Usuário Cortex';
+    const metaRole = sbUser.user_metadata?.role;
+    const safeRole: UserRole = metaRole === 'teacher' ? 'teacher' : 'student';
+    const initials =
+      fallbackName
+        .replace(/\s+/g, '')
+        .slice(0, 2)
+        .toUpperCase() || 'CX';
+
+    const { data: inserted, error: insertErr } = await supabase
+      .from('profiles')
+      .upsert({
+        id: sbUser.id,
+        name: fallbackName,
+        email: (sbUser.email ?? '').toLowerCase(),
+        role: safeRole,
+        status: 'active',
+        avatar_label: initials,
+      })
+      .select('id, name, email, role, status')
+      .single();
+
+    if (insertErr) {
+      throw new Error(`Não foi possível inicializar o perfil do usuário: ${insertErr.message}`);
+    }
+    profile = inserted as ProfileAuthRow;
+  }
+
+  if (profile.status === 'suspended') {
+    await supabase.auth.signOut();
+    throw new Error('Sua conta está suspensa. Entre em contato com a administração.');
+  }
 
   return {
-    isDemoSession: true,
-    activeUserId: sbUser.id,
-    role,
+    activeUserId: profile.id,
+    email: profile.email || sbUser.email || '',
+    role: profile.role,
     startedAt: new Date().toISOString(),
-    isExpired: mockStorage.getState().session?.isExpired ?? false,
   };
 }
 
 export class SupabaseAuthService implements AuthService {
-  private listeners = new Set<(session: SimulatedSession | null) => void>();
+  private listeners = new Set<(session: AuthSession | null) => void>();
   private subscribed = false;
+  private authEventSeq = 0;
 
   private ensureAuthListener(): void {
     if (this.subscribed) return;
     this.subscribed = true;
     const supabase = getSupabaseClient();
+
     supabase.auth.onAuthStateChange((_event, session) => {
-      const mapped = mapSupabaseUserToSession(session?.user ?? null);
-      for (const listener of this.listeners) {
-        listener(mapped);
-      }
+      const seq = ++this.authEventSeq;
+      const sbUser = session?.user ?? null;
+      // Deferir consulta ao banco fora do callback sincrono do GoTrue evita deadlock de lock interno
+      setTimeout(() => {
+        if (seq !== this.authEventSeq) return;
+        void resolveSessionForUser(sbUser)
+          .then((mapped) => {
+            if (seq !== this.authEventSeq) return;
+            for (const listener of this.listeners) {
+              listener(mapped);
+            }
+          })
+          .catch(() => {
+            if (seq !== this.authEventSeq) return;
+            for (const listener of this.listeners) {
+              listener(null);
+            }
+          });
+      }, 0);
     });
   }
 
-  async getCurrentSession(): Promise<SimulatedSession | null> {
+  async getCurrentSession(): Promise<AuthSession | null> {
     this.ensureAuthListener();
     const supabase = getSupabaseClient();
-    const { data } = await supabase.auth.getSession();
-    return mapSupabaseUserToSession(data.session?.user ?? null);
+    const { data, error } = await supabase.auth.getSession();
+    if (error || !data.session?.user) {
+      return null;
+    }
+    return resolveSessionForUser(data.session.user);
   }
 
-  async loginWithCredentials(email: string, password: string): Promise<SimulatedSession> {
+  async loginWithCredentials(email: string, password: string): Promise<AuthSession> {
     this.ensureAuthListener();
     const supabase = getSupabaseClient();
     const normalized = email.trim().toLowerCase();
 
-    // Em modo de demonstracao, contas @demo.local aceitam a senha padrao provisionada
-    const effectivePassword =
-      normalized.endsWith('@demo.local') && password === 'demo1234' ? DEMO_PASSWORD : password;
-
     const { data, error } = await supabase.auth.signInWithPassword({
       email: normalized,
-      password: effectivePassword,
+      password,
     });
 
     if (error || !data.user) {
-      throw new Error(error?.message || 'Credenciais inválidas no Supabase Auth.');
+      throw new Error(translateAuthError(error?.message));
     }
 
-    const mapped = mapSupabaseUserToSession(data.user)!;
-    mockStorage.setSession(mapped);
-    return mapped;
-  }
-
-  async loginAsDemoRole(role: UserRole, userId?: string): Promise<SimulatedSession> {
-    this.ensureAuthListener();
-    const supabase = getSupabaseClient();
-
-    let targetEmail = DEMO_EMAIL_BY_ROLE[role];
-    if (userId) {
-      const matchedEntry = Object.entries(DEMO_USER_ID_BY_EMAIL).find(([, id]) => id === userId);
-      if (matchedEntry) {
-        targetEmail = matchedEntry[0];
-      } else {
-        const localUser = mockStorage.getState().users.find((u) => u.id === userId);
-        if (localUser) targetEmail = localUser.email;
-      }
+    const session = await resolveSessionForUser(data.user);
+    if (!session) {
+      throw new Error('Não foi possível estabelecer a sessão do usuário.');
     }
 
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: targetEmail,
-      password: DEMO_PASSWORD,
+    await recordAuditLog({
+      action: 'USER_LOGIN',
+      targetType: 'auth',
+      targetId: session.activeUserId,
+      details: `Autenticação realizada por ${session.email}.`,
     });
 
-    if (error || !data.user) {
-      throw new Error(error?.message || `Falha ao autenticar ${targetEmail} no Supabase Auth.`);
-    }
-
-    const mapped = mapSupabaseUserToSession(data.user)!;
-    mockStorage.setSession(mapped);
-    return mapped;
+    return session;
   }
 
-  async registerSimulatedUser(input: RegisterUserInput): Promise<SimulatedSession> {
+  async registerUser(input: RegisterUserInput): Promise<RegisterUserResult> {
     this.ensureAuthListener();
     const supabase = getSupabaseClient();
     const normalizedEmail = input.email.trim().toLowerCase();
 
+    const { data: settingsRow } = await supabase
+      .from('platform_settings')
+      .select('allow_self_registration')
+      .eq('id', 'global')
+      .maybeSingle();
+
+    if (
+      settingsRow &&
+      (settingsRow as { allow_self_registration?: boolean }).allow_self_registration === false
+    ) {
+      throw new Error('O cadastro de novas contas está desativado pela administração.');
+    }
+
+    const safeRole: 'student' | 'teacher' = input.role === 'teacher' ? 'teacher' : 'student';
+
     const { data, error } = await supabase.auth.signUp({
       email: normalizedEmail,
-      password: DEMO_PASSWORD,
+      password: input.password,
       options: {
+        emailRedirectTo: `${window.location.origin}/login`,
         data: {
           name: input.name.trim(),
-          role: input.role,
+          role: safeRole,
         },
       },
     });
 
     if (error || !data.user) {
-      throw new Error(error?.message || 'Erro ao criar conta no Supabase Auth.');
+      throw new Error(translateAuthError(error?.message));
     }
 
-    const mapped = mapSupabaseUserToSession(data.user)!;
-    mockStorage.setSession(mapped);
-    return mapped;
+    if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new Error('Este endereço de e-mail já está cadastrado.');
+    }
+
+    if (!data.session) {
+      return {
+        session: null,
+        requiresEmailConfirmation: true,
+      };
+    }
+
+    const session = await resolveSessionForUser(data.user);
+    await recordAuditLog({
+      action: 'USER_REGISTERED',
+      targetType: 'auth',
+      targetId: data.user.id,
+      details: `Nova conta registrada para ${normalizedEmail} (${safeRole}).`,
+    });
+
+    return {
+      session,
+      requiresEmailConfirmation: false,
+    };
   }
 
   async requestPasswordRecovery(email: string): Promise<{ message: string }> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+    const normalized = email.trim().toLowerCase();
+    const { error } = await supabase.auth.resetPasswordForEmail(normalized, {
       redirectTo: `${window.location.origin}/redefinir-senha`,
     });
     if (error) {
-      throw new Error(error.message);
+      throw new Error(translateAuthError(error.message));
     }
     return {
-      message: `Solicitação de redefinição enviada via Supabase Auth para ${email}.`,
+      message: `Enviamos as instruções de redefinição de senha para ${normalized}. Verifique sua caixa de entrada e spam.`,
     };
   }
 
-  async resetPasswordSimulated(_token: string, newPassword: string): Promise<{ message: string }> {
+  async resetPassword(newPassword: string): Promise<{ message: string }> {
     const supabase = getSupabaseClient();
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) {
-      throw new Error(error.message);
+      throw new Error(translateAuthError(error.message));
     }
     return {
-      message: 'Senha atualizada no Supabase Auth com sucesso.',
+      message: 'Sua senha foi redefinida com sucesso. Você já pode acessar sua conta.',
     };
-  }
-
-  async simulateSessionExpiry(): Promise<void> {
-    const current = await this.getCurrentSession();
-    if (!current) return;
-    mockStorage.setSession({ ...current, isExpired: true });
-  }
-
-  async clearSimulatedExpiry(): Promise<SimulatedSession | null> {
-    const current = await this.getCurrentSession();
-    if (!current) return null;
-    const restored: SimulatedSession = { ...current, isExpired: false };
-    mockStorage.setSession(restored);
-    return restored;
   }
 
   async logout(): Promise<void> {
     const supabase = getSupabaseClient();
     await supabase.auth.signOut();
-    mockStorage.setSession(null);
   }
 
-  onSessionChange(listener: (session: SimulatedSession | null) => void): () => void {
+  onSessionChange(listener: (session: AuthSession | null) => void): () => void {
     this.ensureAuthListener();
     this.listeners.add(listener);
-    const unsubMock = mockStorage.onSessionChange(listener);
     return () => {
       this.listeners.delete(listener);
-      unsubMock();
     };
   }
 }

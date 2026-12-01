@@ -51,7 +51,6 @@ const statusVariantMap = {
 } as const;
 
 export function AdminCoursesPage() {
-  const { demoVersion } = useAuth();
   const showToast = useToast();
   const [courses, setCourses] = useState<CourseSummary[]>([]);
   const [search, setSearch] = useState('');
@@ -78,7 +77,7 @@ export function AdminCoursesPage() {
 
   useEffect(() => {
     void loadCourses();
-  }, [loadCourses, demoVersion]);
+  }, [loadCourses]);
 
   async function handleStatusChange(courseId: string, nextStatus: CourseStatus) {
     try {
@@ -98,10 +97,18 @@ export function AdminCoursesPage() {
 
   async function handleConfirmDelete() {
     if (!deleteId) return;
-    await services.courses.deleteCourse(deleteId);
-    setDeleteId(null);
-    showToast({ body: 'Curso removido da base simulada.', type: 'info' });
-    await loadCourses();
+    try {
+      await services.courses.deleteCourse(deleteId);
+      setDeleteId(null);
+      showToast({ body: 'Curso removido com sucesso.', type: 'info' });
+      await loadCourses();
+    } catch (err) {
+      showToast({
+        body: err instanceof Error ? err.message : 'Erro ao remover curso.',
+        type: 'error',
+      });
+      setDeleteId(null);
+    }
   }
 
   const columns = [
@@ -195,6 +202,7 @@ export function AdminCoursesPage() {
         isLoading={isLoading}
         error={error}
         isEmpty={courses.length === 0}
+        emptyTitle="Nenhum curso cadastrado"
         onRetry={() => void loadCourses()}
       >
         <Card padding={3}>
@@ -207,8 +215,8 @@ export function AdminCoursesPage() {
         onOpenChange={(open) => {
           if (!open) setDeleteId(null);
         }}
-        title="Excluir curso simulado?"
-        description="Esta ação remove o curso, seus módulos, aulas e matrículas associadas na demonstração."
+        title="Excluir curso permanentemente?"
+        description="Esta ação remove o curso, seus módulos, aulas e matrículas associadas do banco de dados."
         confirmLabel="Excluir Curso"
         onConfirm={handleConfirmDelete}
       />
@@ -217,7 +225,6 @@ export function AdminCoursesPage() {
 }
 
 export function AdminCategoriesPage() {
-  const { demoVersion } = useAuth();
   const showToast = useToast();
   const [categories, setCategories] = useState<CategoryListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -245,7 +252,7 @@ export function AdminCategoriesPage() {
 
   useEffect(() => {
     void loadCategories();
-  }, [loadCategories, demoVersion]);
+  }, [loadCategories]);
 
   function openNew() {
     setEditingId(undefined);
@@ -271,16 +278,23 @@ export function AdminCategoriesPage() {
     setNameError(err);
     if (err) return;
 
-    await services.courses.upsertCategory({
-      id: editingId,
-      name,
-      description,
-      iconName: 'viewColumns',
-      isActive,
-    });
-    setIsDialogOpen(false);
-    showToast({ body: 'Categoria salva na demonstração.', type: 'info' });
-    await loadCategories();
+    try {
+      await services.courses.upsertCategory({
+        id: editingId,
+        name,
+        description,
+        iconName: 'viewColumns',
+        isActive,
+      });
+      setIsDialogOpen(false);
+      showToast({ body: 'Categoria salva com sucesso.', type: 'info' });
+      await loadCategories();
+    } catch (saveErr) {
+      showToast({
+        body: saveErr instanceof Error ? saveErr.message : 'Erro ao salvar categoria.',
+        type: 'error',
+      });
+    }
   }
 
   async function handleDelete() {
@@ -317,7 +331,10 @@ export function AdminCategoriesPage() {
       key: 'isActive',
       header: 'Status',
       renderCell: (c: CategoryListItem) => (
-        <Badge label={c.isActive ? 'Ativa' : 'Inativa'} variant={c.isActive ? 'success' : 'neutral'} />
+        <Badge
+          label={c.isActive ? 'Ativa' : 'Inativa'}
+          variant={c.isActive ? 'success' : 'neutral'}
+        />
       ),
     },
     {
@@ -345,7 +362,12 @@ export function AdminCategoriesPage() {
         actions={<Button variant="primary" label="Nova Categoria" onClick={openNew} />}
       />
 
-      <DataStateWrapper isLoading={isLoading} error={error} onRetry={() => void loadCategories()}>
+      <DataStateWrapper
+        isLoading={isLoading}
+        error={error}
+        isEmpty={categories.length === 0}
+        onRetry={() => void loadCategories()}
+      >
         <Card padding={3}>
           <DataTable data={categories} columns={columns} idKey="id" hasHover />
         </Card>
@@ -366,7 +388,11 @@ export function AdminCategoriesPage() {
               status={nameError ? { type: 'error', message: nameError } : undefined}
             />
             <TextArea label="Descrição" rows={3} value={description} onChange={setDescription} />
-            <CheckboxInput label="Categoria ativa no catálogo" value={isActive} onChange={setIsActive} />
+            <CheckboxInput
+              label="Categoria ativa no catálogo"
+              value={isActive}
+              onChange={setIsActive}
+            />
             <HStack hAlign="end" gap={2}>
               <Button variant="ghost" label="Cancelar" onClick={() => setIsDialogOpen(false)} />
               <Button type="submit" variant="primary" label="Salvar" />
@@ -390,10 +416,10 @@ export function AdminCategoriesPage() {
 }
 
 export function AdminBadgesPage() {
-  const { demoVersion } = useAuth();
   const showToast = useToast();
   const [badges, setBadges] = useState<BadgeEntity[]>([]);
   const [courses, setCourses] = useState<CourseSummary[]>([]);
+  const [categories, setCategories] = useState<CategoryListItem[]>([]);
   const [students, setStudents] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -404,6 +430,7 @@ export function AdminBadgesPage() {
   const [rarity, setRarity] = useState<BadgeEntity['rarity']>('rare');
   const [criteriaType, setCriteriaType] = useState<BadgeCriteriaType>('course_completion');
   const [criteriaCourseId, setCriteriaCourseId] = useState('');
+  const [criteriaCategoryId, setCriteriaCategoryId] = useState('');
   const [criteriaTargetCount, setCriteriaTargetCount] = useState(1);
   const [titleErr, setTitleErr] = useState<string | undefined>();
 
@@ -414,16 +441,20 @@ export function AdminBadgesPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const [badgeList, courseList, studentList] = await Promise.all([
+      const [badgeList, courseList, categoryList, studentList] = await Promise.all([
         services.badges.listAllBadges(),
         services.courses.listAllCoursesForAdmin(),
+        services.courses.listCategories(),
         services.users.listUsers({ role: 'student' }),
       ]);
       setBadges(badgeList);
       setCourses(courseList);
+      setCategories(categoryList);
       setStudents(studentList);
       if (studentList[0]) setAwardStudentId((prev) => prev || studentList[0].id);
       if (badgeList[0]) setAwardBadgeId((prev) => prev || badgeList[0].id);
+      if (courseList[0]) setCriteriaCourseId((prev) => prev || courseList[0].id);
+      if (categoryList[0]) setCriteriaCategoryId((prev) => prev || categoryList[0].id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar badges.');
     } finally {
@@ -433,7 +464,7 @@ export function AdminBadgesPage() {
 
   useEffect(() => {
     void loadAll();
-  }, [loadAll, demoVersion]);
+  }, [loadAll]);
 
   async function handleCreateBadge(e: FormEvent) {
     e.preventDefault();
@@ -441,26 +472,41 @@ export function AdminBadgesPage() {
     setTitleErr(err);
     if (err) return;
 
-    await services.badges.upsertBadge({
-      title,
-      description: description || 'Conquista configurada pelo administrador.',
-      iconName: 'success',
-      rarity,
-      criteriaType,
-      criteriaCourseId: criteriaType === 'course_completion' ? criteriaCourseId : undefined,
-      criteriaTargetCount,
-    });
-    setIsCreateOpen(false);
-    setTitle('');
-    setDescription('');
-    showToast({ body: 'Badge criado no catálogo de conquistas.', type: 'info' });
-    await loadAll();
+    try {
+      await services.badges.upsertBadge({
+        title,
+        description: description || 'Conquista configurada pela administração.',
+        iconName: 'success',
+        rarity,
+        criteriaType,
+        criteriaCourseId: criteriaType === 'course_completion' ? criteriaCourseId : undefined,
+        criteriaCategoryId: criteriaType === 'category_mastery' ? criteriaCategoryId : undefined,
+        criteriaTargetCount,
+      });
+      setIsCreateOpen(false);
+      setTitle('');
+      setDescription('');
+      showToast({ body: 'Badge criado no catálogo de conquistas.', type: 'info' });
+      await loadAll();
+    } catch (createErr) {
+      showToast({
+        body: createErr instanceof Error ? createErr.message : 'Erro ao criar badge.',
+        type: 'error',
+      });
+    }
   }
 
   async function handleManualAward() {
     if (!awardStudentId || !awardBadgeId) return;
-    await services.badges.awardBadgeManually(awardStudentId, awardBadgeId);
-    showToast({ body: 'Badge concedido manualmente em modo demonstração.', type: 'info' });
+    try {
+      await services.badges.awardBadgeManually(awardStudentId, awardBadgeId);
+      showToast({ body: 'Badge concedido com sucesso ao aluno.', type: 'info' });
+    } catch (awardErr) {
+      showToast({
+        body: awardErr instanceof Error ? awardErr.message : 'Erro ao conceder badge.',
+        type: 'error',
+      });
+    }
   }
 
   const columns = [
@@ -496,38 +542,40 @@ export function AdminBadgesPage() {
     <VStack gap={5}>
       <PageHeader
         title="Gestão de Badges"
-        subtitle="Configure medalhas e regras de desbloqueio (concessão real server-side planejada para a Etapa 2)."
+        subtitle="Configure medalhas e critérios de desbloqueio para os alunos da plataforma."
         actions={
           <Button variant="primary" label="Novo Badge" onClick={() => setIsCreateOpen(true)} />
         }
       />
 
-      <Card padding={4}>
-        <VStack gap={3}>
-          <Heading level={3}>Concessão Manual Simulada (Testes)</Heading>
-          <HStack gap={3} vAlign="end" wrap="wrap">
-            <Selector
-              label="Aluno"
-              width={280}
-              value={awardStudentId}
-              onChange={(val) => setAwardStudentId(val ?? '')}
-              options={students.map((s) => ({ value: s.id, label: s.name }))}
-            />
-            <Selector
-              label="Badge"
-              width={280}
-              value={awardBadgeId}
-              onChange={(val) => setAwardBadgeId(val ?? '')}
-              options={badges.map((b) => ({ value: b.id, label: b.title }))}
-            />
-            <Button
-              variant="secondary"
-              label="Conceder Badge (Demo)"
-              onClick={() => void handleManualAward()}
-            />
-          </HStack>
-        </VStack>
-      </Card>
+      {students.length > 0 && badges.length > 0 && (
+        <Card padding={4}>
+          <VStack gap={3}>
+            <Heading level={3}>Concessão Manual de Conquista</Heading>
+            <HStack gap={3} vAlign="end" wrap="wrap">
+              <Selector
+                label="Aluno"
+                width={280}
+                value={awardStudentId}
+                onChange={(val) => setAwardStudentId(val ?? '')}
+                options={students.map((s) => ({ value: s.id, label: s.name }))}
+              />
+              <Selector
+                label="Badge"
+                width={280}
+                value={awardBadgeId}
+                onChange={(val) => setAwardBadgeId(val ?? '')}
+                options={badges.map((b) => ({ value: b.id, label: b.title }))}
+              />
+              <Button
+                variant="secondary"
+                label="Conceder Badge"
+                onClick={() => void handleManualAward()}
+              />
+            </HStack>
+          </VStack>
+        </Card>
+      )}
 
       <DataStateWrapper isLoading={isLoading} error={error} onRetry={() => void loadAll()}>
         <Card padding={3}>
@@ -568,6 +616,7 @@ export function AdminBadgesPage() {
                 options={[
                   { value: 'course_completion', label: 'Concluir Curso Específico' },
                   { value: 'courses_count', label: 'Concluir N Cursos' },
+                  { value: 'category_mastery', label: 'Domínio de Categoria' },
                   { value: 'first_lesson', label: 'Primeira Aula' },
                   { value: 'manual', label: 'Concessão Manual' },
                 ]}
@@ -581,7 +630,15 @@ export function AdminBadgesPage() {
                 options={courses.map((c) => ({ value: c.id, label: c.title }))}
               />
             )}
-            {criteriaType === 'courses_count' && (
+            {criteriaType === 'category_mastery' && (
+              <Selector
+                label="Categoria vinculada"
+                value={criteriaCategoryId}
+                onChange={(val) => setCriteriaCategoryId(val ?? '')}
+                options={categories.map((c) => ({ value: c.id, label: c.name }))}
+              />
+            )}
+            {(criteriaType === 'courses_count' || criteriaType === 'category_mastery') && (
               <NumberInput
                 label="Meta de cursos concluídos"
                 min={1}
@@ -603,7 +660,6 @@ export function AdminBadgesPage() {
 }
 
 export function AdminModerationPage() {
-  const { demoVersion } = useAuth();
   const showToast = useToast();
   const [draftCourses, setDraftCourses] = useState<CourseSummary[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -625,7 +681,7 @@ export function AdminModerationPage() {
 
   useEffect(() => {
     void loadQueue();
-  }, [loadQueue, demoVersion]);
+  }, [loadQueue]);
 
   async function handleApprove(courseId: string) {
     try {
@@ -645,13 +701,20 @@ export function AdminModerationPage() {
   }
 
   async function handleArchive(courseId: string) {
-    await services.courses.updateCourseStatus(
-      courseId,
-      'archived',
-      notes[courseId] || 'Devolvido/arquivado pela moderação.',
-    );
-    showToast({ body: 'Curso arquivado pela moderação.', type: 'info' });
-    await loadQueue();
+    try {
+      await services.courses.updateCourseStatus(
+        courseId,
+        'archived',
+        notes[courseId] || 'Devolvido/arquivado pela moderação.',
+      );
+      showToast({ body: 'Curso arquivado pela moderação.', type: 'info' });
+      await loadQueue();
+    } catch (err) {
+      showToast({
+        body: err instanceof Error ? err.message : 'Erro ao arquivar curso.',
+        type: 'error',
+      });
+    }
   }
 
   return (
@@ -717,7 +780,6 @@ export function AdminModerationPage() {
 }
 
 export function AdminEnrollmentsPage() {
-  const { demoVersion } = useAuth();
   const showToast = useToast();
   const [records, setRecords] = useState<EnrollmentRecord[]>([]);
   const [students, setStudents] = useState<User[]>([]);
@@ -751,13 +813,13 @@ export function AdminEnrollmentsPage() {
 
   useEffect(() => {
     void loadEnrollments();
-  }, [loadEnrollments, demoVersion]);
+  }, [loadEnrollments]);
 
   async function handleManualEnroll() {
     if (!selectedStudentId || !selectedCourseId) return;
     try {
       await services.enrollments.enrollStudent(selectedStudentId, selectedCourseId);
-      showToast({ body: 'Matrícula simulada criada pelo administrador.', type: 'info' });
+      showToast({ body: 'Matrícula realizada pela administração.', type: 'info' });
       await loadEnrollments();
     } catch (err) {
       showToast({
@@ -768,9 +830,16 @@ export function AdminEnrollmentsPage() {
   }
 
   async function handleCancel(enrollmentId: string) {
-    await services.enrollments.cancelEnrollment(enrollmentId);
-    showToast({ body: 'Matrícula cancelada.', type: 'info' });
-    await loadEnrollments();
+    try {
+      await services.enrollments.cancelEnrollment(enrollmentId);
+      showToast({ body: 'Matrícula cancelada.', type: 'info' });
+      await loadEnrollments();
+    } catch (err) {
+      showToast({
+        body: err instanceof Error ? err.message : 'Erro ao cancelar matrícula.',
+        type: 'error',
+      });
+    }
   }
 
   const columns = [
@@ -835,37 +904,45 @@ export function AdminEnrollmentsPage() {
     <VStack gap={5}>
       <PageHeader
         title="Gestão de Matrículas"
-        subtitle="Consulte, crie manualmente ou cancele matrículas simuladas."
+        subtitle="Consulte, crie manualmente ou cancele matrículas de alunos."
       />
 
-      <Card padding={4}>
-        <VStack gap={3}>
-          <Heading level={3}>Matricular Aluno Manualmente</Heading>
-          <HStack gap={3} vAlign="end" wrap="wrap">
-            <Selector
-              label="Aluno"
-              width={280}
-              value={selectedStudentId}
-              onChange={(val) => setSelectedStudentId(val ?? '')}
-              options={students.map((s) => ({ value: s.id, label: s.name }))}
-            />
-            <Selector
-              label="Curso publicado"
-              width={320}
-              value={selectedCourseId}
-              onChange={(val) => setSelectedCourseId(val ?? '')}
-              options={courses.map((c) => ({ value: c.id, label: c.title }))}
-            />
-            <Button
-              variant="primary"
-              label="Efetuar Matrícula (Demo)"
-              onClick={() => void handleManualEnroll()}
-            />
-          </HStack>
-        </VStack>
-      </Card>
+      {students.length > 0 && courses.length > 0 && (
+        <Card padding={4}>
+          <VStack gap={3}>
+            <Heading level={3}>Matricular Aluno Manualmente</Heading>
+            <HStack gap={3} vAlign="end" wrap="wrap">
+              <Selector
+                label="Aluno"
+                width={280}
+                value={selectedStudentId}
+                onChange={(val) => setSelectedStudentId(val ?? '')}
+                options={students.map((s) => ({ value: s.id, label: s.name }))}
+              />
+              <Selector
+                label="Curso publicado"
+                width={320}
+                value={selectedCourseId}
+                onChange={(val) => setSelectedCourseId(val ?? '')}
+                options={courses.map((c) => ({ value: c.id, label: c.title }))}
+              />
+              <Button
+                variant="primary"
+                label="Efetuar Matrícula"
+                onClick={() => void handleManualEnroll()}
+              />
+            </HStack>
+          </VStack>
+        </Card>
+      )}
 
-      <DataStateWrapper isLoading={isLoading} error={error} onRetry={() => void loadEnrollments()}>
+      <DataStateWrapper
+        isLoading={isLoading}
+        error={error}
+        isEmpty={records.length === 0}
+        emptyTitle="Nenhuma matrícula registrada"
+        onRetry={() => void loadEnrollments()}
+      >
         <Card padding={3}>
           <DataTable data={records} columns={columns} idKey={(r) => r.enrollment.id} hasHover />
         </Card>
@@ -875,7 +952,6 @@ export function AdminEnrollmentsPage() {
 }
 
 export function AdminLogsPage() {
-  const { demoVersion } = useAuth();
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -886,7 +962,7 @@ export function AdminLogsPage() {
     try {
       setLogs(await services.users.listAuditLogs());
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao carregar logs simulados.');
+      setError(err instanceof Error ? err.message : 'Erro ao carregar logs de auditoria.');
     } finally {
       setIsLoading(false);
     }
@@ -894,7 +970,7 @@ export function AdminLogsPage() {
 
   useEffect(() => {
     void loadLogs();
-  }, [loadLogs, demoVersion]);
+  }, [loadLogs]);
 
   const columns = [
     {
@@ -914,14 +990,15 @@ export function AdminLogsPage() {
   return (
     <VStack gap={5}>
       <PageHeader
-        title="Logs Simulados de Auditoria"
-        subtitle="Todas as ações realizadas durante a demonstração são registradas aqui em memória."
+        title="Logs de Auditoria"
+        subtitle="Histórico cronológico de eventos relevantes registrados na plataforma."
       />
 
       <DataStateWrapper
         isLoading={isLoading}
         error={error}
         isEmpty={logs.length === 0}
+        emptyTitle="Nenhum log de auditoria registrado"
         onRetry={() => void loadLogs()}
       >
         <Card padding={3}>
@@ -933,17 +1010,29 @@ export function AdminLogsPage() {
 }
 
 export function AdminSettingsPage() {
+  const { refreshPlatformSettings } = useAuth();
   const showToast = useToast();
   const [settings, setSettings] = useState<PlatformSettings | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  useEffect(() => {
-    void services.users.getPlatformSettings().then((data) => {
+  const loadSettings = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const data = await services.users.getPlatformSettings();
       setSettings(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao carregar configurações.');
+    } finally {
       setIsLoading(false);
-    });
+    }
   }, []);
+
+  useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
@@ -952,7 +1041,13 @@ export function AdminSettingsPage() {
     try {
       const updated = await services.users.updatePlatformSettings(settings);
       setSettings(updated);
-      showToast({ body: 'Configurações simuladas salvas.', type: 'info' });
+      await refreshPlatformSettings();
+      showToast({ body: 'Configurações globais salvas com sucesso.', type: 'info' });
+    } catch (err) {
+      showToast({
+        body: err instanceof Error ? err.message : 'Erro ao salvar configurações.',
+        type: 'error',
+      });
     } finally {
       setIsSaving(false);
     }
@@ -961,11 +1056,16 @@ export function AdminSettingsPage() {
   return (
     <VStack gap={5}>
       <PageHeader
-        title="Configurações da Plataforma (Demo)"
-        subtitle="Parâmetros visuais da demonstração. Configurações reais de infraestrutura pertencem à Etapa 2."
+        title="Configurações da Plataforma"
+        subtitle="Gerencie regras globais de cadastro, matrículas, moderação editorial e avisos."
       />
 
-      <DataStateWrapper isLoading={isLoading} isEmpty={!settings}>
+      <DataStateWrapper
+        isLoading={isLoading}
+        error={error}
+        isEmpty={!settings}
+        onRetry={() => void loadSettings()}
+      >
         {settings && (
           <Card padding={5} maxWidth={720}>
             <form onSubmit={(e) => void handleSave(e)}>
@@ -976,25 +1076,43 @@ export function AdminSettingsPage() {
                   onChange={(val) => setSettings({ ...settings, platformName: val })}
                 />
                 <Switch
-                  label="Permitir autocadastro visual"
-                  description="Exibe a opção de criar conta simulada para visitantes."
+                  label="Permitir autocadastro público"
+                  description="Permite que novos visitantes criem contas de Aluno ou Professor em /cadastro."
                   value={settings.allowSelfRegistration}
                   onChange={(val) => setSettings({ ...settings, allowSelfRegistration: val })}
                 />
                 <Switch
                   label="Exigir moderação antes da publicação"
-                  description="Regra demonstrativa para fluxo editorial administrativo."
+                  description="Quando ativado, cursos criados por professores exigem aprovação administrativa antes de irem ao ar."
                   value={settings.requireModerationBeforePublish}
                   onChange={(val) =>
                     setSettings({ ...settings, requireModerationBeforePublish: val })
                   }
                 />
                 <Switch
-                  label="Matrículas abertas no modo demonstração"
-                  description="Permite que qualquer aluno demo se matricule com 1 clique."
-                  value={settings.openDemoEnrollments}
-                  onChange={(val) => setSettings({ ...settings, openDemoEnrollments: val })}
+                  label="Matrículas abertas no catálogo"
+                  description="Permite que qualquer aluno ativo se matricule autonomamente nos cursos publicados."
+                  value={settings.openEnrollments}
+                  onChange={(val) => setSettings({ ...settings, openEnrollments: val })}
                 />
+                <Switch
+                  label="Exibir aviso global no topo da plataforma"
+                  description="Mostra um comunicado importante para todos os usuários conectados."
+                  value={settings.isMaintenanceBannerEnabled}
+                  onChange={(val) =>
+                    setSettings({ ...settings, isMaintenanceBannerEnabled: val })
+                  }
+                />
+                {settings.isMaintenanceBannerEnabled && (
+                  <TextInput
+                    label="Mensagem do aviso global"
+                    value={settings.maintenanceBannerMessage}
+                    onChange={(val) =>
+                      setSettings({ ...settings, maintenanceBannerMessage: val })
+                    }
+                    placeholder="Ex.: Manutenção programada domingo às 02h."
+                  />
+                )}
                 <Button
                   type="submit"
                   variant="primary"

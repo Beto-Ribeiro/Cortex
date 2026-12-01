@@ -24,7 +24,7 @@ import { DataStateWrapper } from '@/components/common/DataStateWrapper';
 import { PageHeader } from '@/components/common/PageHeader';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { CurriculumAccordion } from '@/features/courses/components/CurriculumAccordion';
-import { SimulatedFileUploader } from '@/features/teacher/components/SimulatedFileUploader';
+import { MaterialFileUploader } from '@/features/teacher/components/MaterialFileUploader';
 import {
   courseLevelLabelMap,
   courseStatusLabelMap,
@@ -51,7 +51,7 @@ import type { CategoryListItem, CourseDetail } from '@/types/dto.types';
 export function TeacherCourseFormPage() {
   const { courseId } = useParams<{ courseId: string }>();
   const isEditing = Boolean(courseId);
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const navigate = useNavigate();
   const showToast = useToast();
 
@@ -113,7 +113,7 @@ export function TeacherCourseFormPage() {
 
   useEffect(() => {
     void loadForm();
-  }, [loadForm, demoVersion]);
+  }, [loadForm]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -157,7 +157,7 @@ export function TeacherCourseFormPage() {
     try {
       if (isEditing && courseId) {
         await services.courses.updateCourse(courseId, payload);
-        showToast({ body: 'Curso atualizado no modo de demonstração.', type: 'info' });
+        showToast({ body: 'Curso salvo com sucesso.', type: 'info' });
         navigate(`/professor/cursos/${courseId}/estrutura`);
       } else {
         const created = await services.courses.createCourse(currentUser.id, payload);
@@ -197,7 +197,7 @@ export function TeacherCourseFormPage() {
   return (
     <VStack gap={5}>
       <PageHeader
-        title={isEditing ? 'Editar Curso' : 'Criar Novo Curso (Simulado)'}
+        title={isEditing ? 'Editar Curso' : 'Criar Novo Curso'}
         subtitle="Preencha os metadados do curso. Você poderá estruturar módulos e aulas em seguida."
         breadcrumbs={[
           { label: 'Meus Cursos', href: '/professor/cursos' },
@@ -244,7 +244,7 @@ export function TeacherCourseFormPage() {
                     <Button
                       size="sm"
                       variant="primary"
-                      label="Publicar Curso (Demo)"
+                      label="Publicar Curso"
                       onClick={() => void handleStatusChange('published')}
                     />
                   )}
@@ -400,7 +400,6 @@ export function TeacherCourseFormPage() {
 
 export function TeacherCourseStructurePage() {
   const { courseId } = useParams<{ courseId: string }>();
-  const { demoVersion } = useAuth();
   const showToast = useToast();
 
   const [course, setCourse] = useState<CourseDetail | null>(null);
@@ -417,6 +416,7 @@ export function TeacherCourseStructurePage() {
   const [newLessonSummary, setNewLessonSummary] = useState('');
   const [newLessonType, setNewLessonType] = useState<LessonContentType>('video');
   const [newLessonDuration, setNewLessonDuration] = useState(15);
+  const [newLessonVideoUrl, setNewLessonVideoUrl] = useState('');
   const [newLessonErr, setNewLessonErr] = useState<string | undefined>();
 
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -441,7 +441,7 @@ export function TeacherCourseStructurePage() {
 
   useEffect(() => {
     void loadStructure();
-  }, [loadStructure, demoVersion]);
+  }, [loadStructure]);
 
   async function handleAddModule(e: FormEvent) {
     e.preventDefault();
@@ -460,6 +460,11 @@ export function TeacherCourseStructurePage() {
       setNewModDesc('');
       showToast({ body: 'Módulo adicionado ao curso.', type: 'info' });
       await loadStructure();
+    } catch (errCreate) {
+      showToast({
+        body: errCreate instanceof Error ? errCreate.message : 'Erro ao criar módulo.',
+        type: 'error',
+      });
     } finally {
       setIsAddingMod(false);
     }
@@ -501,35 +506,53 @@ export function TeacherCourseStructurePage() {
     setNewLessonErr(err);
     if (err) return;
 
-    await services.courses.createLesson(lessonDialogModId, {
-      title: newLessonTitle,
-      summary: newLessonSummary || 'Aula criada no estúdio docente.',
-      contentType: newLessonType,
-      durationMinutes: newLessonDuration,
-      videoUrl: newLessonType === 'video' || newLessonType === 'mixed' ? 'demo://cortex-stream/nova-aula' : undefined,
-      textContent:
-        newLessonType === 'text' || newLessonType === 'mixed'
-          ? '## Conteúdo da Aula\n\nEdite este texto no editor completo da aula.'
-          : undefined,
-      isPreviewFree: false,
-    });
-    setLessonDialogModId(null);
-    setNewLessonTitle('');
-    setNewLessonSummary('');
-    showToast({ body: 'Aula criada com sucesso.', type: 'info' });
-    await loadStructure();
+    try {
+      await services.courses.createLesson(lessonDialogModId, {
+        title: newLessonTitle,
+        summary: newLessonSummary || 'Aula do curso.',
+        contentType: newLessonType,
+        durationMinutes: newLessonDuration,
+        videoUrl:
+          newLessonType === 'video' || newLessonType === 'mixed'
+            ? newLessonVideoUrl.trim() || undefined
+            : undefined,
+        textContent:
+          newLessonType === 'text' || newLessonType === 'mixed'
+            ? '## Conteúdo da Aula\n\nEdite este texto no editor completo da aula.'
+            : undefined,
+        isPreviewFree: false,
+      });
+      setLessonDialogModId(null);
+      setNewLessonTitle('');
+      setNewLessonSummary('');
+      setNewLessonVideoUrl('');
+      showToast({ body: 'Aula criada com sucesso.', type: 'info' });
+      await loadStructure();
+    } catch (createErr) {
+      showToast({
+        body: createErr instanceof Error ? createErr.message : 'Erro ao criar aula.',
+        type: 'error',
+      });
+    }
   }
 
   async function handleConfirmDelete() {
     if (!deleteTarget) return;
-    if (deleteTarget.kind === 'module') {
-      await services.courses.deleteModule(deleteTarget.id);
-    } else {
-      await services.courses.deleteLesson(deleteTarget.id);
+    try {
+      if (deleteTarget.kind === 'module') {
+        await services.courses.deleteModule(deleteTarget.id);
+      } else {
+        await services.courses.deleteLesson(deleteTarget.id);
+      }
+      showToast({ body: `${deleteTarget.title} removido.`, type: 'info' });
+      setDeleteTarget(null);
+      await loadStructure();
+    } catch (delErr) {
+      showToast({
+        body: delErr instanceof Error ? delErr.message : 'Erro ao excluir item.',
+        type: 'error',
+      });
     }
-    showToast({ body: `${deleteTarget.title} removido.`, type: 'info' });
-    setDeleteTarget(null);
-    await loadStructure();
   }
 
   async function handlePublishCourse() {
@@ -537,7 +560,7 @@ export function TeacherCourseStructurePage() {
     try {
       await services.courses.updateCourseStatus(courseId, 'published');
       showToast({
-        body: 'Curso publicado no catálogo simulado! Alunos já podem visualizar e matricular-se.',
+        body: 'Curso publicado no catálogo! Alunos já podem visualizar e matricular-se.',
         type: 'info',
       });
       await loadStructure();
@@ -556,7 +579,10 @@ export function TeacherCourseStructurePage() {
         subtitle="Adicione módulos, crie aulas, reordene a trilha e publique quando estiver pronto."
         breadcrumbs={[
           { label: 'Meus Cursos', href: '/professor/cursos' },
-          { label: course?.title ?? 'Curso', href: courseId ? `/professor/cursos/${courseId}/editar` : undefined },
+          {
+            label: course?.title ?? 'Curso',
+            href: courseId ? `/professor/cursos/${courseId}/editar` : undefined,
+          },
           { label: 'Estrutura' },
         ]}
         actions={
@@ -570,7 +596,7 @@ export function TeacherCourseStructurePage() {
               {course.status !== 'published' && (
                 <Button
                   variant="primary"
-                  label="Publicar Curso (Demo)"
+                  label="Publicar Curso"
                   onClick={() => void handlePublishCourse()}
                 />
               )}
@@ -599,7 +625,7 @@ export function TeacherCourseStructurePage() {
                       isRequired
                       value={newModTitle}
                       onChange={setNewModTitle}
-                      placeholder="Ex.: Módulo 3 — Deploy e Boas Práticas"
+                      placeholder="Ex.: Módulo 1 — Fundamentos"
                       status={modError ? { type: 'error', message: modError } : undefined}
                     />
                     <TextInput
@@ -749,7 +775,7 @@ export function TeacherCourseStructurePage() {
       >
         <DialogHeader
           title="Adicionar Nova Aula"
-          subtitle="Você poderá editar texto completo e anexar arquivos na sequência."
+          subtitle="Você poderá editar texto completo, vídeo e anexar arquivos na sequência."
           onOpenChange={() => setLessonDialogModId(null)}
         />
         <form onSubmit={(e) => void handleCreateLesson(e)} noValidate>
@@ -766,7 +792,7 @@ export function TeacherCourseStructurePage() {
               label="Resumo curto"
               value={newLessonSummary}
               onChange={setNewLessonSummary}
-              placeholder="O que o aluno verá nesta aula"
+              placeholder="O que o aluno aprenderá nesta aula"
             />
             <Grid columns={2} gap={3}>
               <Selector
@@ -789,8 +815,20 @@ export function TeacherCourseStructurePage() {
                 onChange={setNewLessonDuration}
               />
             </Grid>
+            {(newLessonType === 'video' || newLessonType === 'mixed') && (
+              <TextInput
+                label="URL do Vídeo (YouTube, Vimeo ou MP4)"
+                value={newLessonVideoUrl}
+                onChange={setNewLessonVideoUrl}
+                placeholder="https://www.youtube.com/watch?v=..."
+              />
+            )}
             <HStack hAlign="end" gap={2}>
-              <Button variant="ghost" label="Cancelar" onClick={() => setLessonDialogModId(null)} />
+              <Button
+                variant="ghost"
+                label="Cancelar"
+                onClick={() => setLessonDialogModId(null)}
+              />
               <Button type="submit" variant="primary" label="Criar Aula" />
             </HStack>
           </VStack>
@@ -803,7 +841,7 @@ export function TeacherCourseStructurePage() {
           if (!open) setDeleteTarget(null);
         }}
         title="Confirmar exclusão"
-        description={`Tem certeza que deseja excluir "${deleteTarget?.title ?? ''}"? Esta ação não pode ser desfeita na demonstração atual.`}
+        description={`Tem certeza que deseja excluir "${deleteTarget?.title ?? ''}"? Esta ação é permanente.`}
         confirmLabel="Excluir"
         onConfirm={handleConfirmDelete}
       />
@@ -825,6 +863,7 @@ export function TeacherLessonEditorPage() {
   const [textContent, setTextContent] = useState('');
   const [isPreviewFree, setIsPreviewFree] = useState(false);
   const [isUnavailable, setIsUnavailable] = useState(false);
+  const [unavailableReason, setUnavailableReason] = useState('');
   const [materials, setMaterials] = useState<CourseMaterial[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -847,6 +886,7 @@ export function TeacherLessonEditorPage() {
           setTextContent(found.textContent ?? '');
           setIsPreviewFree(found.isPreviewFree);
           setIsUnavailable(Boolean(found.isUnavailable));
+          setUnavailableReason(found.unavailableReason ?? '');
           setMaterials(found.materials);
         }
       }
@@ -878,9 +918,15 @@ export function TeacherLessonEditorPage() {
         textContent,
         isPreviewFree,
         isUnavailable,
+        unavailableReason,
       });
       showToast({ body: 'Aula atualizada com sucesso.', type: 'info' });
       navigate(`/professor/cursos/${courseId}/estrutura`);
+    } catch (saveErr) {
+      showToast({
+        body: saveErr instanceof Error ? saveErr.message : 'Erro ao salvar aula.',
+        type: 'error',
+      });
     } finally {
       setIsSaving(false);
     }
@@ -937,10 +983,10 @@ export function TeacherLessonEditorPage() {
                 </Grid>
                 {(contentType === 'video' || contentType === 'mixed') && (
                   <TextInput
-                    label="Referência do vídeo (simulada)"
+                    label="URL do vídeo (YouTube, Vimeo ou arquivo MP4)"
                     value={videoUrl}
                     onChange={setVideoUrl}
-                    placeholder="demo://cortex-stream/aula-01"
+                    placeholder="https://www.youtube.com/watch?v=..."
                   />
                 )}
                 <TextArea
@@ -951,15 +997,23 @@ export function TeacherLessonEditorPage() {
                   placeholder="## Tópico da aula&#10;Escreva explicações em Markdown..."
                 />
                 <CheckboxInput
-                  label="Disponibilizar como amostra grátis na página pública"
+                  label="Disponibilizar como amostra grátis na página pública do curso"
                   value={isPreviewFree}
                   onChange={setIsPreviewFree}
                 />
                 <CheckboxInput
-                  label="Simular conteúdo temporariamente indisponível"
+                  label="Marcar aula como em manutenção temporária"
                   value={isUnavailable}
                   onChange={setIsUnavailable}
                 />
+                {isUnavailable && (
+                  <TextInput
+                    label="Motivo da manutenção (exibido ao aluno)"
+                    value={unavailableReason}
+                    onChange={setUnavailableReason}
+                    placeholder="Ex.: Vídeo em regravação para a versão mais recente."
+                  />
+                )}
                 <HStack gap={2}>
                   <Button
                     type="submit"
@@ -982,8 +1036,8 @@ export function TeacherLessonEditorPage() {
             {lessonId && (
               <Card padding={4}>
                 <VStack gap={3}>
-                  <Heading level={3}>Upload Simulado de Materiais</Heading>
-                  <SimulatedFileUploader
+                  <Heading level={3}>Materiais Complementares (Supabase Storage)</Heading>
+                  <MaterialFileUploader
                     lessonId={lessonId}
                     materials={materials}
                     onMaterialAdded={(mat) => setMaterials((prev) => [...prev, mat])}
@@ -1018,20 +1072,29 @@ export function TeacherCoursePreviewPage() {
   const { courseId } = useParams<{ courseId: string }>();
   const [course, setCourse] = useState<CourseDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!courseId) return;
-    void services.courses.getCourseById(courseId).then((data) => {
-      setCourse(data);
-      setIsLoading(false);
-    });
+    setIsLoading(true);
+    void services.courses
+      .getCourseById(courseId)
+      .then((data) => {
+        setCourse(data);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : 'Erro ao carregar preview.');
+      })
+      .finally(() => {
+        setIsLoading(false);
+      });
   }, [courseId]);
 
   return (
     <VStack gap={4}>
       <PageHeader
         title={course ? `Preview: ${course.title}` : 'Preview do Curso'}
-        subtitle="Visualização simulada de como o aluno enxerga o currículo e os metadados."
+        subtitle="Visualização de como o aluno enxerga o currículo e os metadados."
         actions={
           courseId && (
             <Button
@@ -1046,10 +1109,15 @@ export function TeacherCoursePreviewPage() {
       <Banner
         status="info"
         title="Modo Preview do Professor"
-        description="Mesmo cursos em rascunho podem ser inspecionados aqui antes da publicação simulada."
+        description="Mesmo cursos em rascunho podem ser inspecionados aqui antes da publicação oficial."
       />
 
-      <DataStateWrapper isLoading={isLoading} isEmpty={!course} emptyTitle="Curso não encontrado">
+      <DataStateWrapper
+        isLoading={isLoading}
+        error={error}
+        isEmpty={!course}
+        emptyTitle="Curso não encontrado"
+      >
         {course && (
           <Card padding={5}>
             <VStack gap={4}>

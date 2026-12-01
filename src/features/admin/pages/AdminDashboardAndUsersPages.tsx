@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
@@ -24,13 +25,12 @@ import {
   roleLabelMap,
   userStatusLabelMap,
 } from '@/lib/formatters';
-import { isValidEmail, validateRequired } from '@/lib/validators';
+import { isValidEmail, validateMinLength, validateRequired } from '@/lib/validators';
 import { services } from '@/services/service-registry';
 import type { AuditLogEntry, User, UserRole, UserStatus } from '@/types/domain.types';
 import type { AdminPlatformMetrics } from '@/types/dto.types';
 
 export function AdminDashboardPage() {
-  const { demoVersion } = useAuth();
   const [metrics, setMetrics] = useState<AdminPlatformMetrics | null>(null);
   const [recentLogs, setRecentLogs] = useState<AuditLogEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -55,13 +55,13 @@ export function AdminDashboardPage() {
 
   useEffect(() => {
     void loadDashboard();
-  }, [loadDashboard, demoVersion]);
+  }, [loadDashboard]);
 
   return (
     <VStack gap={5}>
       <PageHeader
         title="Console Administrativo"
-        subtitle="Visão global da plataforma simulada, moderação e governança."
+        subtitle="Visão global da plataforma, moderação curricular, usuários e auditoria."
         actions={
           <HStack gap={2} wrap="wrap">
             <Button variant="secondary" label="Fila de Moderação" href="/admin/moderacao" />
@@ -75,7 +75,7 @@ export function AdminDashboardPage() {
           <VStack gap={5}>
             <Grid columns={{ minWidth: 190 }} gap={4}>
               <StatMetricCard
-                label="Usuários (Demo)"
+                label="Usuários Cadastrados"
                 value={metrics.totalUsers}
                 helperText={`${metrics.studentsCount} alunos • ${metrics.teachersCount} profs • ${metrics.adminsCount} admins`}
                 badgeLabel="Pessoas"
@@ -98,7 +98,7 @@ export function AdminDashboardPage() {
               <StatMetricCard
                 label="Badges Concedidos"
                 value={metrics.totalBadgesAwarded}
-                helperText={`${metrics.pendingModerationCount} item(ns) para revisão`}
+                helperText={`${metrics.pendingModerationCount} curso(s) em rascunho`}
                 badgeLabel="Moderação"
                 badgeVariant="warning"
               />
@@ -107,23 +107,29 @@ export function AdminDashboardPage() {
             <Card padding={4}>
               <VStack gap={3}>
                 <HStack hAlign="between" vAlign="center">
-                  <Heading level={2}>Atividade Recente (Logs Simulados)</Heading>
+                  <Heading level={2}>Atividade Recente (Auditoria)</Heading>
                   <Button size="sm" variant="ghost" label="Ver todos os logs" href="/admin/logs" />
                 </HStack>
-                <List hasDividers>
-                  {recentLogs.map((log) => (
-                    <ListItem
-                      key={log.id}
-                      label={`${log.action} — ${log.actorName}`}
-                      description={log.details}
-                      endContent={
-                        <Text size="xsm" color="secondary">
-                          {formatDateTimePtBr(log.timestamp)}
-                        </Text>
-                      }
-                    />
-                  ))}
-                </List>
+                {recentLogs.length === 0 ? (
+                  <Text size="sm" color="secondary">
+                    Nenhum evento administrativo registrado até o momento.
+                  </Text>
+                ) : (
+                  <List hasDividers>
+                    {recentLogs.map((log) => (
+                      <ListItem
+                        key={log.id}
+                        label={`${log.action} — ${log.actorName}`}
+                        description={log.details}
+                        endContent={
+                          <Text size="xsm" color="secondary">
+                            {formatDateTimePtBr(log.timestamp)}
+                          </Text>
+                        }
+                      />
+                    ))}
+                  </List>
+                )}
               </VStack>
             </Card>
           </VStack>
@@ -142,7 +148,7 @@ function UsersManagementView({
   pageSubtitle: string;
   lockedRole?: UserRole;
 }) {
-  const { demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const showToast = useToast();
 
   const [users, setUsers] = useState<User[]>([]);
@@ -155,9 +161,12 @@ function UsersManagementView({
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState<UserRole>(lockedRole ?? 'student');
   const [newTitle, setNewTitle] = useState('');
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
 
   const loadUsers = useCallback(async () => {
     setIsLoading(true);
@@ -178,51 +187,92 @@ function UsersManagementView({
 
   useEffect(() => {
     void loadUsers();
-  }, [loadUsers, demoVersion]);
+  }, [loadUsers]);
 
   async function handleToggleStatus(user: User) {
+    if (currentUser?.id === user.id) {
+      showToast({
+        body: 'Você não pode suspender sua própria conta administrativa ativa.',
+        type: 'error',
+      });
+      return;
+    }
+
     const nextStatus: UserStatus = user.status === 'active' ? 'suspended' : 'active';
-    await services.users.updateUserStatus(user.id, nextStatus);
-    showToast({
-      body: `Status de ${user.name} alterado para ${userStatusLabelMap[nextStatus]}.`,
-      type: 'info',
-    });
-    await loadUsers();
+    try {
+      await services.users.updateUserStatus(user.id, nextStatus);
+      showToast({
+        body: `Status de ${user.name} alterado para ${userStatusLabelMap[nextStatus]}.`,
+        type: 'info',
+      });
+      await loadUsers();
+    } catch (err) {
+      showToast({
+        body: err instanceof Error ? err.message : 'Erro ao atualizar status do usuário.',
+        type: 'error',
+      });
+    }
   }
 
   async function handleRoleChange(user: User, nextRole: UserRole) {
-    await services.users.updateUserRole(user.id, nextRole);
-    showToast({
-      body: `Perfil de ${user.name} alterado para ${roleLabelMap[nextRole]}.`,
-      type: 'info',
-    });
-    await loadUsers();
+    if (currentUser?.id === user.id) {
+      showToast({
+        body: 'Você não pode alterar o perfil da sua própria sessão ativa.',
+        type: 'error',
+      });
+      return;
+    }
+
+    try {
+      await services.users.updateUserRole(user.id, nextRole);
+      showToast({
+        body: `Perfil de ${user.name} alterado para ${roleLabelMap[nextRole]}.`,
+        type: 'info',
+      });
+      await loadUsers();
+    } catch (err) {
+      showToast({
+        body: err instanceof Error ? err.message : 'Erro ao alterar perfil de acesso.',
+        type: 'error',
+      });
+    }
   }
 
   async function handleCreateUser(e: FormEvent) {
     e.preventDefault();
+    if (isCreating) return;
+
     const errs: Record<string, string> = {};
     const nameErr = validateRequired(newName, 'Nome');
     if (nameErr) errs.name = nameErr;
     if (!isValidEmail(newEmail)) errs.email = 'E-mail inválido.';
+    const passErr = validateMinLength(newPassword, 6, 'Senha inicial');
+    if (passErr) errs.password = passErr;
+
     setFormErrors(errs);
+    setCreateError(null);
     if (Object.keys(errs).length > 0) return;
 
+    setIsCreating(true);
     try {
       await services.users.createUser({
         name: newName,
         email: newEmail,
+        password: newPassword,
         role: lockedRole ?? newRole,
         title: newTitle,
       });
       setIsCreateOpen(false);
       setNewName('');
       setNewEmail('');
+      setNewPassword('');
       setNewTitle('');
-      showToast({ body: 'Usuário simulado criado com sucesso.', type: 'info' });
+      showToast({ body: 'Usuário criado com sucesso.', type: 'info' });
       await loadUsers();
     } catch (err) {
-      setFormErrors({ email: err instanceof Error ? err.message : 'Erro ao criar usuário.' });
+      setCreateError(err instanceof Error ? err.message : 'Erro ao criar usuário.');
+    } finally {
+      setIsCreating(false);
     }
   }
 
@@ -269,7 +319,7 @@ function UsersManagementView({
       header: 'Ações',
       renderCell: (u: User) => (
         <HStack gap={1} wrap="wrap">
-          {!lockedRole && (
+          {!lockedRole && currentUser?.id !== u.id && (
             <Button
               size="sm"
               variant="ghost"
@@ -279,12 +329,14 @@ function UsersManagementView({
               }
             />
           )}
-          <Button
-            size="sm"
-            variant={u.status === 'active' ? 'destructive' : 'secondary'}
-            label={u.status === 'active' ? 'Suspender' : 'Reativar'}
-            onClick={() => void handleToggleStatus(u)}
-          />
+          {currentUser?.id !== u.id && (
+            <Button
+              size="sm"
+              variant={u.status === 'active' ? 'destructive' : 'secondary'}
+              label={u.status === 'active' ? 'Suspender' : 'Reativar'}
+              onClick={() => void handleToggleStatus(u)}
+            />
+          )}
         </HStack>
       ),
     },
@@ -298,8 +350,12 @@ function UsersManagementView({
         actions={
           <Button
             variant="primary"
-            label="Novo Usuário (Demo)"
-            onClick={() => setIsCreateOpen(true)}
+            label="Novo Usuário"
+            onClick={() => {
+              setCreateError(null);
+              setFormErrors({});
+              setIsCreateOpen(true);
+            }}
           />
         }
       />
@@ -351,52 +407,74 @@ function UsersManagementView({
         </Card>
       </DataStateWrapper>
 
-      <Dialog isOpen={isCreateOpen} onOpenChange={setIsCreateOpen} width={460}>
+      <Dialog isOpen={isCreateOpen} onOpenChange={setIsCreateOpen} width={480}>
         <DialogHeader
-          title="Cadastrar Usuário Simulado"
-          subtitle="Disponível imediatamente para testes na demonstração."
+          title="Cadastrar Novo Usuário"
+          subtitle="Cria a conta de acesso e o perfil correspondente no banco de dados."
           onOpenChange={setIsCreateOpen}
         />
         <form onSubmit={(e) => void handleCreateUser(e)} noValidate>
-          <FormLayout>
-            <TextInput
-              label="Nome completo"
-              isRequired
-              value={newName}
-              onChange={setNewName}
-              status={formErrors.name ? { type: 'error', message: formErrors.name } : undefined}
-            />
-            <TextInput
-              label="E-mail"
-              type="email"
-              isRequired
-              value={newEmail}
-              onChange={setNewEmail}
-              placeholder="nome@demo.local"
-              status={formErrors.email ? { type: 'error', message: formErrors.email } : undefined}
-            />
-            {!lockedRole && (
-              <Selector
-                label="Perfil"
-                value={newRole}
-                onChange={(val) => setNewRole((val as UserRole) ?? 'student')}
-                options={[
-                  { value: 'student', label: 'Aluno' },
-                  { value: 'teacher', label: 'Professor' },
-                  { value: 'admin', label: 'Administrador' },
-                ]}
-              />
+          <VStack gap={3} paddingBlockStart={2}>
+            {createError && (
+              <Banner status="error" title="Erro ao criar usuário" description={createError} />
             )}
-            <TextInput
-              label="Título / Cargo (opcional)"
-              value={newTitle}
-              onChange={setNewTitle}
-            />
-            <HStack hAlign="end" gap={2}>
-              <Button variant="ghost" label="Cancelar" onClick={() => setIsCreateOpen(false)} />
-              <Button type="submit" variant="primary" label="Criar Usuário" />
-            </HStack>
-          </FormLayout>
+            <FormLayout>
+              <TextInput
+                label="Nome completo"
+                isRequired
+                value={newName}
+                onChange={setNewName}
+                status={formErrors.name ? { type: 'error', message: formErrors.name } : undefined}
+              />
+              <TextInput
+                label="E-mail"
+                type="email"
+                isRequired
+                value={newEmail}
+                onChange={setNewEmail}
+                placeholder="usuario@dominio.com"
+                status={formErrors.email ? { type: 'error', message: formErrors.email } : undefined}
+              />
+              <TextInput
+                label="Senha inicial"
+                type="password"
+                isRequired
+                value={newPassword}
+                onChange={setNewPassword}
+                placeholder="Mínimo de 6 caracteres"
+                status={
+                  formErrors.password ? { type: 'error', message: formErrors.password } : undefined
+                }
+              />
+              {!lockedRole && (
+                <Selector
+                  label="Perfil"
+                  value={newRole}
+                  onChange={(val) => setNewRole((val as UserRole) ?? 'student')}
+                  options={[
+                    { value: 'student', label: 'Aluno' },
+                    { value: 'teacher', label: 'Professor' },
+                    { value: 'admin', label: 'Administrador' },
+                  ]}
+                />
+              )}
+              <TextInput
+                label="Título / Cargo (opcional)"
+                value={newTitle}
+                onChange={setNewTitle}
+              />
+              <HStack hAlign="end" gap={2}>
+                <Button variant="ghost" label="Cancelar" onClick={() => setIsCreateOpen(false)} />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  label="Criar Usuário"
+                  isLoading={isCreating}
+                  isDisabled={isCreating}
+                />
+              </HStack>
+            </FormLayout>
+          </VStack>
         </form>
       </Dialog>
     </VStack>
@@ -407,7 +485,7 @@ export function AdminUsersPage() {
   return (
     <UsersManagementView
       pageTitle="Gestão de Usuários"
-      pageSubtitle="Administre contas de alunos, professores e administradores simulados."
+      pageSubtitle="Administre contas de alunos, professores e administradores da plataforma."
     />
   );
 }
@@ -426,7 +504,7 @@ export function AdminStudentsPage() {
   return (
     <UsersManagementView
       pageTitle="Alunos"
-      pageSubtitle="Base de estudantes cadastrados no ambiente de demonstração."
+      pageSubtitle="Base de estudantes cadastrados na plataforma Cortex."
       lockedRole="student"
     />
   );

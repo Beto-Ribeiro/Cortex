@@ -27,7 +27,7 @@ import type { CourseDetail, CourseProgressSummary } from '@/types/dto.types';
 
 export function CourseDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser, platformSettings } = useAuth();
   const navigate = useNavigate();
   const showToast = useToast();
 
@@ -72,7 +72,7 @@ export function CourseDetailPage() {
 
   useEffect(() => {
     void loadCourse();
-  }, [loadCourse, demoVersion]);
+  }, [loadCourse]);
 
   async function handleEnroll() {
     if (!course) return;
@@ -82,7 +82,7 @@ export function CourseDetailPage() {
     }
     if (currentUser.role !== 'student') {
       showToast({
-        body: 'Troque para o perfil Aluno no banner de demonstração para realizar matrículas.',
+        body: 'Matrículas em cursos são destinadas a contas com perfil de Aluno.',
         type: 'info',
       });
       return;
@@ -92,7 +92,7 @@ export function CourseDetailPage() {
     try {
       await services.enrollments.enrollStudent(currentUser.id, course.id);
       showToast({
-        body: `Matrícula simulada confirmada em "${course.title}"!`,
+        body: `Matrícula confirmada em "${course.title}"!`,
         type: 'info',
       });
       const firstLessonId = course.modules[0]?.lessons[0]?.id;
@@ -116,6 +116,8 @@ export function CourseDetailPage() {
     enrollment?.lastAccessedLessonId ??
     course?.modules[0]?.lessons[0]?.id;
 
+  const isEnrollmentOpen = platformSettings?.openEnrollments ?? true;
+
   return (
     <VStack gap={5}>
       <PageHeader
@@ -133,7 +135,7 @@ export function CourseDetailPage() {
         error={error}
         isEmpty={!course}
         emptyTitle="Curso não encontrado ou indisponível"
-        emptyDescription="Este curso pode estar em rascunho ou arquivado para o seu perfil atual."
+        emptyDescription="Este curso pode estar em rascunho, arquivado ou não existe."
         emptyAction={<Button variant="primary" label="Voltar ao Catálogo" href="/catalogo" />}
         onRetry={() => void loadCourse()}
       >
@@ -145,7 +147,7 @@ export function CourseDetailPage() {
                   <Banner
                     status="warning"
                     title={`Visualização em status: ${courseStatusLabelMap[course.status]}`}
-                    description="Este curso não aparece no catálogo público para visitantes."
+                    description="Este curso não está visível no catálogo público para visitantes."
                   />
                 )}
 
@@ -154,16 +156,20 @@ export function CourseDetailPage() {
                     <Heading level={2}>Sobre o Curso</Heading>
                     <Text>{course.description}</Text>
 
-                    <Heading level={3}>O que você vai aprender</Heading>
-                    <List>
-                      {course.objectives.map((obj, idx) => (
-                        <ListItem
-                          key={idx}
-                          label={obj}
-                          startContent={<Icon icon="check" color="success" />}
-                        />
-                      ))}
-                    </List>
+                    {course.objectives.length > 0 && (
+                      <>
+                        <Heading level={3}>O que você vai aprender</Heading>
+                        <List>
+                          {course.objectives.map((obj, idx) => (
+                            <ListItem
+                              key={idx}
+                              label={obj}
+                              startContent={<Icon icon="check" color="success" />}
+                            />
+                          ))}
+                        </List>
+                      </>
+                    )}
 
                     {course.requirements.length > 0 && (
                       <>
@@ -210,7 +216,11 @@ export function CourseDetailPage() {
                     <HStack gap={3} vAlign="center">
                       <Avatar name={course.teacher.name} size="lg" />
                       <VStack gap={1}>
-                        <Link href={`/professores/${course.teacher.id}`} weight="semibold" size="lg">
+                        <Link
+                          href={`/professores/${course.teacher.id}`}
+                          weight="semibold"
+                          size="lg"
+                        >
                           {course.teacher.name}
                         </Link>
                         {course.teacher.title && (
@@ -284,12 +294,16 @@ export function CourseDetailPage() {
                       size="lg"
                       width="100%"
                       label={
-                        currentUser
-                          ? 'Matricular-se Gratuitamente (Demo)'
-                          : 'Entrar para Matricular-se'
+                        !isEnrollmentOpen
+                          ? 'Matrículas Fechadas'
+                          : currentUser
+                            ? 'Matricular-se Gratuitamente'
+                            : 'Entrar para Matricular-se'
                       }
                       isLoading={isEnrolling}
-                      isDisabled={isEnrolling || course.status !== 'published'}
+                      isDisabled={
+                        isEnrolling || course.status !== 'published' || !isEnrollmentOpen
+                      }
                       onClick={() => void handleEnroll()}
                     />
                   )}

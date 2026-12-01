@@ -1,50 +1,99 @@
 import { getSupabaseClient } from '@/lib/supabase';
+import { formatFileSize } from '@/lib/formatters';
 import type { FileService } from '@/services/contracts/file.service';
-import { MockFileService } from '@/services/mock/mock-file.service';
-import type { CourseMaterial, SimulatedFileAsset } from '@/types/domain.types';
+import type { CourseMaterial, UploadedFileAsset } from '@/types/domain.types';
 import type {
   FileMetadataInput,
   FileValidationPolicy,
   FileValidationResult,
 } from '@/types/dto.types';
-import { isSchemaMissingError, markSchemaMissingNotice } from './supabase-fallback';
 
 const STORAGE_BUCKET = 'course-materials';
 
-export class SupabaseFileService implements FileService {
-  private fallback = new MockFileService();
+const DEFAULT_VALIDATION_POLICY: FileValidationPolicy = {
+  maxSizeBytes: 25 * 1024 * 1024, // 25 MB
+  allowedExtensions: [
+    '.pdf',
+    '.md',
+    '.txt',
+    '.zip',
+    '.pptx',
+    '.docx',
+    '.xlsx',
+    '.csv',
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.webp',
+    '.mp4',
+  ],
+};
 
+export class SupabaseFileService implements FileService {
   validateFile(file: FileMetadataInput, policy?: FileValidationPolicy): FileValidationResult {
-    return this.fallback.validateFile(file, policy);
+    const activePolicy = policy ?? DEFAULT_VALIDATION_POLICY;
+    const trimmedName = file.name.trim();
+
+    if (!trimmedName) {
+      return { isValid: false, errorMessage: 'O arquivo precisa ter um nome válido.' };
+    }
+
+    if (file.size <= 0) {
+      return { isValid: false, errorMessage: 'O arquivo selecionado está vazio.' };
+    }
+
+    if (file.size > activePolicy.maxSizeBytes) {
+      return {
+        isValid: false,
+        errorMessage: `O arquivo excede o tamanho máximo permitido (${formatFileSize(
+          activePolicy.maxSizeBytes,
+        )}).`,
+      };
+    }
+
+    const dotIdx = trimmedName.lastIndexOf('.');
+    const ext = dotIdx >= 0 ? trimmedName.slice(dotIdx).toLowerCase() : '';
+    if (!ext || !activePolicy.allowedExtensions.includes(ext)) {
+      return {
+        isValid: false,
+        errorMessage: `Formato "${ext || 'desconhecido'}" não permitido. Use: ${activePolicy.allowedExtensions.join(
+          ', ',
+        )}.`,
+      };
+    }
+
+    return { isValid: true };
   }
 
-  async simulateUpload(
+  async uploadMaterialFile(
     file: FileMetadataInput,
     onProgress?: (percent: number) => void,
-  ): Promise<SimulatedFileAsset> {
+  ): Promise<UploadedFileAsset> {
     const validation = this.validateFile(file);
     if (!validation.isValid) {
       throw new Error(validation.errorMessage ?? 'Arquivo inválido.');
     }
 
     if (!file.file) {
-      return this.fallback.simulateUpload(file, onProgress);
+      throw new Error('Selecione um arquivo válido para enviar ao Supabase Storage.');
     }
 
     const supabase = getSupabaseClient();
-    onProgress?.(25);
+    onProgress?.(20);
+
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const storagePath = `materials/${Date.now()}-${safeName}`;
+    const storagePath = `materials/${Date.now()}-${crypto.randomUUID().slice(0, 6)}-${safeName}`;
 
     const { error } = await supabase.storage
       .from(STORAGE_BUCKET)
       .upload(storagePath, file.file, {
         cacheControl: '3600',
+        contentType: file.type || 'application/octet-stream',
         upsert: false,
       });
 
     if (error) {
-      throw new Error(`Erro no upload para o Supabase Storage: ${error.message}`);
+      throw new Error(`Falha ao enviar arquivo ao Supabase Storage: ${error.message}`);
     }
 
     onProgress?.(90);
@@ -53,18 +102,18 @@ export class SupabaseFileService implements FileService {
 
     return {
       id: storagePath,
+      storagePath,
       filename: file.name,
       mimeType: file.type || 'application/octet-stream',
       sizeBytes: file.size,
-      previewUrl: pub.publicUrl,
+      publicUrl: pub.publicUrl,
       uploadedAt: new Date().toISOString(),
-      isSimulated: true,
     };
   }
 
   async attachMaterialToLesson(
     lessonId: string,
-    asset: SimulatedFileAsset,
+    asset: UploadedFileAsset,
     title?: string,
   ): Promise<CourseMaterial> {
     const supabase = getSupabaseClient();
@@ -79,18 +128,14 @@ export class SupabaseFileService implements FileService {
         filename: asset.filename,
         mime_type: asset.mimeType,
         size_bytes: asset.sizeBytes,
-        storage_path: asset.id,
-        preview_url: asset.previewUrl ?? null,
+        storage_path: asset.storagePath,
+        preview_url: asset.publicUrl,
       })
       .select('*')
       .single();
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.attachMaterialToLesson(lessonId, asset, title);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao vincular material à aula: ${error.message}`);
     }
 
     const row = data as {
@@ -100,6 +145,7 @@ export class SupabaseFileService implements FileService {
       filename: string;
       mime_type: string;
       size_bytes: number;
+      storage_path?: string | null;
       preview_url?: string | null;
       created_at: string;
     };
@@ -110,28 +156,35 @@ export class SupabaseFileService implements FileService {
       title: row.title,
       filename: row.filename,
       mimeType: row.mime_type,
-      sizeBytes: row.size_bytes,
-      previewUrl: row.preview_url ?? undefined,
-      isSimulated: true,
+      sizeBytes: Number(row.size_bytes) || 0,
+      storagePath: row.storage_path ?? undefined,
+      downloadUrl: row.preview_url ?? asset.publicUrl,
       createdAt: row.created_at,
     };
   }
 
   async removeMaterial(materialId: string): Promise<void> {
     const supabase = getSupabaseClient();
+    const { data: existing } = await supabase
+      .from('course_materials')
+      .select('storage_path')
+      .eq('id', materialId)
+      .maybeSingle();
+
+    const storagePath = (existing as { storage_path?: string | null } | null)?.storage_path;
+    if (storagePath) {
+      await supabase.storage.from(STORAGE_BUCKET).remove([storagePath]);
+    }
+
     const { error } = await supabase.from('course_materials').delete().eq('id', materialId);
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.removeMaterial(materialId);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao remover material: ${error.message}`);
     }
   }
 
-  async simulateDownload(
+  async getMaterialDownloadUrl(
     materialId: string,
-  ): Promise<{ filename: string; simulatedUrl: string; notice: string }> {
+  ): Promise<{ filename: string; url: string }> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('course_materials')
@@ -140,30 +193,41 @@ export class SupabaseFileService implements FileService {
       .maybeSingle();
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.simulateDownload(materialId);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao obter link do material: ${error.message}`);
     }
 
     if (!data) {
-      return this.fallback.simulateDownload(materialId);
+      throw new Error('Material não encontrado.');
     }
 
-    const row = data as { filename: string; preview_url?: string | null; storage_path?: string | null };
-    const url =
-      row.preview_url ??
-      (row.storage_path
-        ? supabase.storage.from(STORAGE_BUCKET).getPublicUrl(row.storage_path).data.publicUrl
-        : '');
-
-    return {
-      filename: row.filename,
-      simulatedUrl: url,
-      notice: url
-        ? `Arquivo "${row.filename}" pronto no Supabase Storage.`
-        : `Material "${row.filename}" localizado no banco Supabase.`,
+    const row = data as {
+      filename: string;
+      preview_url?: string | null;
+      storage_path?: string | null;
     };
+
+    if (row.storage_path) {
+      const { data: signed } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .createSignedUrl(row.storage_path, 3600);
+
+      if (signed?.signedUrl) {
+        return { filename: row.filename, url: signed.signedUrl };
+      }
+
+      const { data: pub } = supabase.storage
+        .from(STORAGE_BUCKET)
+        .getPublicUrl(row.storage_path);
+
+      if (pub.publicUrl) {
+        return { filename: row.filename, url: pub.publicUrl };
+      }
+    }
+
+    if (row.preview_url) {
+      return { filename: row.filename, url: row.preview_url };
+    }
+
+    throw new Error('O arquivo deste material ainda não possui URL disponível no Storage.');
   }
 }

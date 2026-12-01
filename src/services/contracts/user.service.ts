@@ -1,4 +1,10 @@
-import type { AuditLogEntry, PlatformSettings, User, UserRole, UserStatus } from '@/types/domain.types';
+import type {
+  AuditLogEntry,
+  PlatformSettings,
+  User,
+  UserRole,
+  UserStatus,
+} from '@/types/domain.types';
 import type {
   CreateUserInput,
   PublicTeacherProfile,
@@ -6,11 +12,6 @@ import type {
   UserFilterInput,
 } from '@/types/dto.types';
 
-/**
- * Contrato de gerenciamento de usuarios e perfis.
- * Etapa 1: implementado por MockUserService.
- * PLANEJADO PARA A ETAPA 2: sera implementado por SupabaseUserService.
- */
 export interface UserService {
   listUsers(filter?: UserFilterInput): Promise<User[]>;
   getUserById(userId: string): Promise<User | null>;

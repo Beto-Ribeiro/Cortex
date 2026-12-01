@@ -11,14 +11,12 @@ import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { DataStateWrapper } from '@/components/common/DataStateWrapper';
 import { PageHeader } from '@/components/common/PageHeader';
-import { useAuth } from '@/features/auth/context/AuthContext';
 import { CourseCard } from '@/features/courses/components/CourseCard';
 import { services } from '@/services/service-registry';
 import type { Category } from '@/types/domain.types';
 import type { CategoryListItem, CourseSummary } from '@/types/dto.types';
 
 export function CategoriesPage() {
-  const { demoVersion } = useAuth();
   const [categories, setCategories] = useState<CategoryListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +36,7 @@ export function CategoriesPage() {
 
   useEffect(() => {
     void loadCategories();
-  }, [loadCategories, demoVersion]);
+  }, [loadCategories]);
 
   return (
     <VStack gap={5}>
@@ -53,12 +51,17 @@ export function CategoriesPage() {
         error={error}
         isEmpty={categories.length === 0}
         emptyTitle="Nenhuma categoria ativa"
-        emptyDescription="Categorias podem ser criadas pelo Administrador em /admin/categorias."
+        emptyDescription="Novas áreas temáticas serão disponibilizadas em breve."
         onRetry={() => void loadCategories()}
       >
         <Grid columns={{ minWidth: 260 }} gap={4}>
           {categories.map((cat) => (
-            <ClickableCard key={cat.id} label={cat.name} href={`/categorias/${cat.slug}`} padding={4}>
+            <ClickableCard
+              key={cat.id}
+              label={cat.name}
+              href={`/categorias/${cat.slug}`}
+              padding={4}
+            >
               <VStack gap={3}>
                 <HStack hAlign="between" vAlign="center">
                   <Icon icon="viewColumns" size="lg" color="accent" />
@@ -82,7 +85,6 @@ export function CategoriesPage() {
 
 export function CategoryDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { demoVersion } = useAuth();
   const [category, setCategory] = useState<Category | null>(null);
   const [courses, setCourses] = useState<CourseSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -108,7 +110,7 @@ export function CategoryDetailPage() {
 
   useEffect(() => {
     void loadDetail();
-  }, [loadDetail, demoVersion]);
+  }, [loadDetail]);
 
   return (
     <VStack gap={5}>
@@ -127,8 +129,10 @@ export function CategoryDetailPage() {
         isLoading={isLoading}
         error={error}
         isEmpty={!category || courses.length === 0}
-        emptyTitle={category ? 'Nenhum curso publicado nesta categoria ainda' : 'Categoria não encontrada'}
-        emptyDescription="Explore outras áreas de conhecimento ou publique um curso nesta categoria."
+        emptyTitle={
+          category ? 'Nenhum curso publicado nesta categoria ainda' : 'Categoria não encontrada'
+        }
+        emptyDescription="Explore outras áreas de conhecimento no catálogo completo."
         emptyAction={<Button variant="primary" label="Explorar categorias" href="/categorias" />}
         onRetry={() => void loadDetail()}
       >

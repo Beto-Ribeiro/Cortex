@@ -8,7 +8,7 @@ import { Section } from '@astryxdesign/core/Section';
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { TopNav, TopNavItem } from '@astryxdesign/core/TopNav';
 import { CortexLogo } from '@/components/common/CortexLogo';
-import { DemoEnvironmentBanner } from '@/components/common/DemoEnvironmentBanner';
+import { PlatformMaintenanceBanner } from '@/components/common/PlatformMaintenanceBanner';
 import { RoleGuard } from '@/components/guards/RoleGuard';
 import { useAuth } from '@/features/auth/context/AuthContext';
 
@@ -22,7 +22,7 @@ export function AdminLayout() {
         height="fill"
         variant="elevated"
         contentPadding={4}
-        banner={<DemoEnvironmentBanner />}
+        banner={<PlatformMaintenanceBanner />}
         topNav={
           <TopNav
             label="Navegação administrativa"
@@ -34,7 +34,11 @@ export function AdminLayout() {
             startContent={
               <>
                 <TopNavItem label="Catálogo Público" href="/catalogo" />
-                <TopNavItem label="Console Admin" href="/admin" isSelected={pathname.startsWith('/admin')} />
+                <TopNavItem
+                  label="Console Admin"
+                  href="/admin"
+                  isSelected={pathname.startsWith('/admin')}
+                />
               </>
             }
             endContent={
@@ -51,13 +55,18 @@ export function AdminLayout() {
             header={
               <SideNavHeading
                 heading="Administração"
-                subheading={currentUser?.email ?? 'admin@demo.local'}
+                subheading={currentUser?.email ?? ''}
                 headingHref="/admin"
               />
             }
           >
             <SideNavSection title="Visão Geral">
-              <SideNavItem label="Dashboard" href="/admin" icon="info" isSelected={pathname === '/admin'} />
+              <SideNavItem
+                label="Dashboard"
+                href="/admin"
+                icon="info"
+                isSelected={pathname === '/admin'}
+              />
               <SideNavItem
                 label="Moderação"
                 href="/admin/moderacao"
@@ -111,9 +120,9 @@ export function AdminLayout() {
                 isSelected={pathname === '/admin/matriculas'}
               />
             </SideNavSection>
-            <SideNavSection title="Sistema (Demo)">
+            <SideNavSection title="Sistema">
               <SideNavItem
-                label="Logs Simulados"
+                label="Logs de Auditoria"
                 href="/admin/logs"
                 icon="clock"
                 isSelected={pathname === '/admin/logs'}

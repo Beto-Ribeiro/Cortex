@@ -4,7 +4,6 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { Divider } from '@astryxdesign/core/Divider';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { FormLayout } from '@astryxdesign/core/FormLayout';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -29,14 +28,15 @@ const ROLE_DEFAULT_PATH: Record<UserRole, string> = {
 };
 
 export function LoginPage() {
-  const { currentUser, loginWithCredentials, loginAsRole } = useAuth();
+  const { currentUser, platformSettings, loginWithCredentials } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const showToast = useToast();
   const redirectParam = searchParams.get('redirect');
+  const allowRegistration = platformSettings?.allowSelfRegistration ?? true;
 
-  const [email, setEmail] = useState('aluno@demo.local');
-  const [password, setPassword] = useState('demo1234');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -52,8 +52,8 @@ export function LoginPage() {
     if (isSubmitting) return;
 
     const nextErrors: Record<string, string> = {};
-    if (!isValidEmail(email)) nextErrors.email = 'Informe um e-mail válido.';
-    const passErr = validateMinLength(password, 4, 'Senha de demonstração');
+    if (!isValidEmail(email)) nextErrors.email = 'Informe um endereço de e-mail válido.';
+    const passErr = validateMinLength(password, 6, 'Senha');
     if (passErr) nextErrors.password = passErr;
 
     setErrors(nextErrors);
@@ -64,22 +64,12 @@ export function LoginPage() {
     try {
       const session = await loginWithCredentials(email, password);
       showToast({
-        body: `Login simulado realizado (${roleLabelMap[session.role]}).`,
+        body: `Bem-vindo de volta (${roleLabelMap[session.role]}).`,
         type: 'info',
       });
       navigate(redirectParam || ROLE_DEFAULT_PATH[session.role], { replace: true });
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Falha no login simulado.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
-  async function handleQuickRole(role: UserRole) {
-    setIsSubmitting(true);
-    try {
-      await loginAsRole(role);
-      navigate(redirectParam || ROLE_DEFAULT_PATH[role], { replace: true });
+      setSubmitError(err instanceof Error ? err.message : 'Não foi possível autenticar sua conta.');
     } finally {
       setIsSubmitting(false);
     }
@@ -91,15 +81,9 @@ export function LoginPage() {
         <VStack gap={1}>
           <Heading level={1}>Entrar no Cortex</Heading>
           <Text color="secondary" size="sm">
-            Autenticação exclusivamente visual para demonstração da Etapa 1.
+            Acesse sua conta para continuar seus estudos ou gerenciar cursos.
           </Text>
         </VStack>
-
-        <Banner
-          status="info"
-          title="Contas de Demonstração"
-          description="Use aluno@demo.local, professor@demo.local ou admin@demo.local (qualquer senha com 4+ caracteres)."
-        />
 
         {submitError && (
           <Banner status="error" title="Não foi possível entrar" description={submitError} />
@@ -113,11 +97,11 @@ export function LoginPage() {
               isRequired
               value={email}
               onChange={setEmail}
-              placeholder="aluno@demo.local"
+              placeholder="voce@exemplo.com"
               status={errors.email ? { type: 'error', message: errors.email } : undefined}
             />
             <TextInput
-              label="Senha (visual)"
+              label="Senha"
               type="password"
               isRequired
               value={password}
@@ -134,65 +118,60 @@ export function LoginPage() {
               type="submit"
               variant="primary"
               width="100%"
-              label="Entrar na Demonstração"
+              label="Entrar"
               isLoading={isSubmitting}
               isDisabled={isSubmitting}
             />
           </FormLayout>
         </form>
 
-        <Divider />
-
-        <VStack gap={2}>
-          <Text size="sm" weight="medium">
-            Acesso rápido por perfil (1 clique):
+        {allowRegistration && (
+          <Text size="sm" color="secondary">
+            Ainda não possui uma conta?{' '}
+            <Link href="/cadastro" size="sm">
+              Criar conta gratuitamente
+            </Link>
           </Text>
-          <HStack gap={2} wrap="wrap">
-            <Button
-              size="sm"
-              variant="secondary"
-              label="Entrar como Aluno"
-              onClick={() => void handleQuickRole('student')}
-            />
-            <Button
-              size="sm"
-              variant="secondary"
-              label="Entrar como Professor"
-              onClick={() => void handleQuickRole('teacher')}
-            />
-            <Button
-              size="sm"
-              variant="secondary"
-              label="Entrar como Admin"
-              onClick={() => void handleQuickRole('admin')}
-            />
-          </HStack>
-        </VStack>
-
-        <Text size="sm" color="secondary">
-          Ainda não possui conta demo?{' '}
-          <Link href="/cadastro" size="sm">
-            Criar cadastro visual
-          </Link>
-        </Text>
+        )}
       </VStack>
     </Card>
   );
 }
 
 export function RegisterPage() {
-  const { registerUser } = useAuth();
+  const { registerUser, platformSettings } = useAuth();
   const navigate = useNavigate();
   const showToast = useToast();
+  const allowRegistration = platformSettings?.allowSelfRegistration ?? true;
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'student' | 'teacher'>('student');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [confirmationEmailSent, setConfirmationEmailSent] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  if (!allowRegistration) {
+    return (
+      <Card padding={5}>
+        <EmptyState
+          icon={<Icon icon="info" size="lg" color="warning" />}
+          title="Cadastro temporariamente fechado"
+          description="A criação autônoma de novas contas foi desativada pela administração da plataforma."
+          actions={
+            <HStack gap={2}>
+              <Button variant="primary" label="Ir para Login" href="/login" />
+              <Button variant="secondary" label="Falar com Suporte" href="/contato" />
+            </HStack>
+          }
+        />
+      </Card>
+    );
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -201,25 +180,36 @@ export function RegisterPage() {
     const nextErrors: Record<string, string> = {};
     const nameErr = validateRequired(name, 'Nome completo');
     if (nameErr) nextErrors.name = nameErr;
-    if (!isValidEmail(email)) nextErrors.email = 'Informe um e-mail válido.';
+    if (!isValidEmail(email)) nextErrors.email = 'Informe um endereço de e-mail válido.';
     const passErr = validateMinLength(password, 6, 'Senha');
     if (passErr) nextErrors.password = passErr;
-    if (!acceptTerms) nextErrors.terms = 'É necessário aceitar os termos de demonstração.';
+    if (password !== confirmPassword) {
+      nextErrors.confirmPassword = 'A confirmação de senha não confere.';
+    }
+    if (!acceptTerms) nextErrors.terms = 'É necessário aceitar os Termos de Uso e Privacidade.';
 
     setErrors(nextErrors);
     setSubmitError(null);
+    setConfirmationEmailSent(null);
     if (Object.keys(nextErrors).length > 0) return;
 
     setIsSubmitting(true);
     try {
-      const session = await registerUser({ name, email, role });
+      const result = await registerUser({ name, email, password, role });
+      if (result.requiresEmailConfirmation || !result.session) {
+        setConfirmationEmailSent(email.trim().toLowerCase());
+        setPassword('');
+        setConfirmPassword('');
+        return;
+      }
+
       showToast({
-        body: 'Conta simulada criada e conectada localmente.',
+        body: 'Conta criada com sucesso!',
         type: 'info',
       });
-      navigate(ROLE_DEFAULT_PATH[session.role], { replace: true });
+      navigate(ROLE_DEFAULT_PATH[result.session.role], { replace: true });
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Erro no cadastro simulado.');
+      setSubmitError(err instanceof Error ? err.message : 'Erro ao criar sua conta.');
     } finally {
       setIsSubmitting(false);
     }
@@ -229,11 +219,20 @@ export function RegisterPage() {
     <Card padding={5}>
       <VStack gap={4}>
         <VStack gap={1}>
-          <Heading level={1}>Criar Conta (Visual)</Heading>
+          <Heading level={1}>Criar Conta</Heading>
           <Text size="sm" color="secondary">
-            Os dados permanecem apenas nesta sessão de demonstração do navegador.
+            Cadastre-se no Cortex para estudar trilhas completas ou atuar como professor.
           </Text>
         </VStack>
+
+        {confirmationEmailSent && (
+          <Banner
+            status="success"
+            title="Confirme seu e-mail"
+            description={`Enviamos um link de confirmação para ${confirmationEmailSent}. Após confirmar na sua caixa de entrada, faça login normalmente.`}
+            endContent={<Button size="sm" variant="primary" label="Ir para Login" href="/login" />}
+          />
+        )}
 
         {submitError && (
           <Banner status="error" title="Erro ao cadastrar" description={submitError} />
@@ -255,29 +254,42 @@ export function RegisterPage() {
               isRequired
               value={email}
               onChange={setEmail}
-              placeholder="ana@demo.local"
+              placeholder="voce@exemplo.com"
               status={errors.email ? { type: 'error', message: errors.email } : undefined}
             />
             <Selector
-              label="Perfil desejado na demonstração"
+              label="Perfil de acesso"
               value={role}
               onChange={(val) => setRole((val as 'student' | 'teacher') ?? 'student')}
               options={[
-                { value: 'student', label: 'Aluno (estudar cursos e ganhar badges)' },
+                { value: 'student', label: 'Aluno (matricular-se em cursos e conquistar badges)' },
                 { value: 'teacher', label: 'Professor (criar e publicar cursos)' },
               ]}
             />
             <TextInput
-              label="Senha (visual)"
+              label="Senha"
               type="password"
               isRequired
               value={password}
               onChange={setPassword}
-              placeholder="Mínimo 6 caracteres"
+              placeholder="Mínimo de 6 caracteres"
               status={errors.password ? { type: 'error', message: errors.password } : undefined}
             />
+            <TextInput
+              label="Confirmar senha"
+              type="password"
+              isRequired
+              value={confirmPassword}
+              onChange={setConfirmPassword}
+              placeholder="Repita sua senha"
+              status={
+                errors.confirmPassword
+                  ? { type: 'error', message: errors.confirmPassword }
+                  : undefined
+              }
+            />
             <CheckboxInput
-              label="Concordo com os termos do modo de demonstração (sem persistência em backend)"
+              label="Concordo com os Termos de Uso e a Política de Privacidade da plataforma"
               value={acceptTerms}
               onChange={setAcceptTerms}
               status={errors.terms ? { type: 'error', message: errors.terms } : undefined}
@@ -286,7 +298,7 @@ export function RegisterPage() {
               type="submit"
               variant="primary"
               width="100%"
-              label="Criar Conta Simulada"
+              label="Criar Minha Conta"
               isLoading={isSubmitting}
               isDisabled={isSubmitting}
             />
@@ -294,7 +306,7 @@ export function RegisterPage() {
         </form>
 
         <Text size="sm" color="secondary">
-          Já possui conta simulada?{' '}
+          Já possui uma conta?{' '}
           <Link href="/login" size="sm">
             Fazer login
           </Link>
@@ -306,7 +318,8 @@ export function RegisterPage() {
 
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -314,14 +327,19 @@ export function ForgotPasswordPage() {
     e.preventDefault();
     if (isSubmitting) return;
     if (!isValidEmail(email)) {
-      setError('Informe um e-mail válido.');
+      setFieldError('Informe um endereço de e-mail válido.');
       return;
     }
-    setError(null);
+    setFieldError(null);
+    setSubmitError(null);
     setIsSubmitting(true);
     try {
       const res = await services.auth.requestPasswordRecovery(email);
       setSuccessMessage(res.message);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Não foi possível solicitar a recuperação de senha.',
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -331,21 +349,18 @@ export function ForgotPasswordPage() {
     <Card padding={5}>
       <VStack gap={4}>
         <VStack gap={1}>
-          <Heading level={1}>Recuperar Senha (Visual)</Heading>
+          <Heading level={1}>Recuperar Senha</Heading>
           <Text size="sm" color="secondary">
-            Simulação visual do fluxo de recuperação. Nenhum e-mail real é enviado na Etapa 1.
+            Informe o e-mail da sua conta para receber o link seguro de redefinição de senha.
           </Text>
         </VStack>
 
         {successMessage && (
-          <Banner
-            status="success"
-            title="Instruções simuladas"
-            description={successMessage}
-            endContent={
-              <Button size="sm" variant="secondary" label="Ir para Redefinição" href="/redefinir-senha" />
-            }
-          />
+          <Banner status="success" title="E-mail enviado" description={successMessage} />
+        )}
+
+        {submitError && (
+          <Banner status="error" title="Falha no envio" description={submitError} />
         )}
 
         <form onSubmit={(e) => void handleSubmit(e)} noValidate>
@@ -356,14 +371,14 @@ export function ForgotPasswordPage() {
               isRequired
               value={email}
               onChange={setEmail}
-              placeholder="aluno@demo.local"
-              status={error ? { type: 'error', message: error } : undefined}
+              placeholder="voce@exemplo.com"
+              status={fieldError ? { type: 'error', message: fieldError } : undefined}
             />
             <Button
               type="submit"
               variant="primary"
               width="100%"
-              label="Simular Envio de Link"
+              label="Enviar Link de Recuperação"
               isLoading={isSubmitting}
               isDisabled={isSubmitting}
             />
@@ -382,6 +397,7 @@ export function ResetPasswordPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [doneMessage, setDoneMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -397,14 +413,21 @@ export function ResetPasswordPage() {
     }
 
     setErrors(nextErrors);
+    setSubmitError(null);
     if (Object.keys(nextErrors).length > 0) return;
 
     setIsSubmitting(true);
     try {
-      const res = await services.auth.resetPasswordSimulated('demo-token', password);
+      const res = await services.auth.resetPassword(password);
       setDoneMessage(res.message);
       setPassword('');
       setConfirmPassword('');
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível redefinir a senha. Acesse novamente pelo link enviado ao seu e-mail.',
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -413,15 +436,24 @@ export function ResetPasswordPage() {
   return (
     <Card padding={5}>
       <VStack gap={4}>
-        <Heading level={1}>Redefinir Senha (Visual)</Heading>
+        <VStack gap={1}>
+          <Heading level={1}>Redefinir Senha</Heading>
+          <Text size="sm" color="secondary">
+            Defina sua nova senha de acesso ao Cortex.
+          </Text>
+        </VStack>
 
         {doneMessage && (
           <Banner
             status="success"
-            title="Concluído"
+            title="Senha atualizada"
             description={doneMessage}
             endContent={<Button size="sm" variant="primary" label="Ir para Login" href="/login" />}
           />
+        )}
+
+        {submitError && (
+          <Banner status="error" title="Não foi possível redefinir" description={submitError} />
         )}
 
         <form onSubmit={(e) => void handleSubmit(e)} noValidate>
@@ -446,7 +478,7 @@ export function ResetPasswordPage() {
               type="submit"
               variant="primary"
               width="100%"
-              label="Confirmar Nova Senha"
+              label="Salvar Nova Senha"
               isLoading={isSubmitting}
               isDisabled={isSubmitting}
             />
@@ -462,20 +494,19 @@ export function LogoutPage() {
   const [done, setDone] = useState(false);
 
   useEffect(() => {
-    void logout().then(() => setDone(true));
+    void logout().finally(() => setDone(true));
   }, [logout]);
 
   return (
     <Card padding={5}>
       <EmptyState
         icon={<Icon icon="check" size="lg" color="success" />}
-        title={done ? 'Sessão simulada encerrada' : 'Encerrando sessão simulada...'}
-        description="Você saiu do perfil de demonstração com segurança. Os dados locais da demonstração permanecem preservados até que você clique em Restaurar Seed."
+        title={done ? 'Sessão encerrada' : 'Encerrando sessão...'}
+        description="Você saiu da sua conta com segurança."
         actions={
           <HStack gap={2}>
             <Button variant="primary" label="Entrar Novamente" href="/login" />
-            <Button variant="secondary" label="Central Demo" href="/demo" />
-            <Button variant="ghost" label="Ir para Início" href="/" />
+            <Button variant="secondary" label="Ir para Início" href="/" />
           </HStack>
         }
       />
@@ -484,52 +515,38 @@ export function LogoutPage() {
 }
 
 export function AccessDeniedPage() {
-  const { currentUser, loginAsRole } = useAuth();
-  const navigate = useNavigate();
+  const { currentUser } = useAuth();
   const location = useLocation();
   const state = (location.state ?? {}) as {
-    requiredRoles?: UserRole[];
     attemptedPath?: string;
   };
-  const requiredRole = state.requiredRoles?.[0];
-
-  async function handleSwitchRequired() {
-    if (!requiredRole) return;
-    await loginAsRole(requiredRole);
-    navigate(state.attemptedPath || ROLE_DEFAULT_PATH[requiredRole], { replace: true });
-  }
 
   return (
     <Card padding={5}>
       <EmptyState
         icon={<Icon icon="warning" size="lg" color="error" />}
-        title="Acesso Negado (Demonstração de UX)"
+        title="Acesso Restrito"
         description={
-          currentUser
-            ? `Seu perfil atual (${roleLabelMap[currentUser.role]}) não tem permissão visual para acessar ${
-                state.attemptedPath ?? 'esta área'
-              }.`
-            : 'Você precisa entrar com um perfil autorizado para visualizar esta rota.'
+          currentUser?.status === 'suspended'
+            ? 'Sua conta encontra-se suspensa no momento. Entre em contato com o suporte administrativo.'
+            : currentUser
+              ? `Sua conta (${roleLabelMap[currentUser.role]}) não possui permissão para acessar ${
+                  state.attemptedPath ?? 'esta área'
+                }.`
+              : 'Faça login com uma conta autorizada para acessar esta área.'
         }
         actions={
           <HStack gap={2} wrap="wrap">
-            {requiredRole && (
+            {currentUser && currentUser.status === 'active' ? (
               <Button
                 variant="primary"
-                label={`Trocar para ${roleLabelMap[requiredRole]} (Demo)`}
-                onClick={() => void handleSwitchRequired()}
-              />
-            )}
-            {currentUser ? (
-              <Button
-                variant="secondary"
                 label="Voltar ao Meu Painel"
                 href={ROLE_DEFAULT_PATH[currentUser.role]}
               />
             ) : (
               <Button variant="primary" label="Fazer Login" href="/login" />
             )}
-            <Button variant="ghost" label="Central Demo" href="/demo" />
+            <Button variant="secondary" label="Ir para o Catálogo" href="/catalogo" />
           </HStack>
         }
       />
@@ -538,33 +555,20 @@ export function AccessDeniedPage() {
 }
 
 export function SessionExpiredPage() {
-  const { clearSessionExpiry, currentUser } = useAuth();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const redirect = searchParams.get('redirect');
-
-  async function handleRenew() {
-    await clearSessionExpiry();
-    navigate(
-      redirect || (currentUser ? ROLE_DEFAULT_PATH[currentUser.role] : '/demo'),
-      { replace: true },
-    );
-  }
+  const loginHref = redirect ? `/login?redirect=${encodeURIComponent(redirect)}` : '/login';
 
   return (
     <Card padding={5}>
       <EmptyState
         icon={<Icon icon="clock" size="lg" color="warning" />}
-        title="Sessão Simulada Expirada"
-        description="Este estado demonstra como o aplicativo reage quando o tempo da sessão expira. Na Etapa 2 será integrado ao refresh token do Supabase Auth."
+        title="Sessão Expirada"
+        description="Por segurança, sua sessão expirou. Entre novamente para continuar de onde parou."
         actions={
           <HStack gap={2} wrap="wrap">
-            <Button
-              variant="primary"
-              label="Renovar Sessão (Demo)"
-              onClick={() => void handleRenew()}
-            />
-            <Button variant="secondary" label="Ir para Login" href="/login" />
+            <Button variant="primary" label="Entrar Novamente" href={loginHref} />
+            <Button variant="secondary" label="Ir para o Início" href="/" />
           </HStack>
         }
       />

@@ -1,9 +1,9 @@
 {
-  "name": "cortex-lms-frontend",
+  "name": "cortex-lms",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
-  "description": "Cortex LMS - Etapa 1: Frontend em modo de demonstracao (dados simulados, sem backend)",
+  "description": "Cortex LMS — Plataforma Educacional com React 19, Astryx Design System, Supabase e Vercel",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

@@ -10,10 +10,6 @@ export interface RoleGuardProps {
   children: ReactNode;
 }
 
-/**
- * Controle visual de rotas por perfil (ETAPA 1 - SOMENTE UX DE DEMONSTRACAO).
- * PLANEJADO PARA A ETAPA 2: seguranca real com Supabase Auth e politicas RLS.
- */
 export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
   const { session, currentUser, isLoading } = useAuth();
   const location = useLocation();
@@ -26,15 +22,6 @@ export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
     );
   }
 
-  if (session?.isExpired) {
-    return (
-      <Navigate
-        to={`/sessao-expirada?redirect=${encodeURIComponent(location.pathname)}`}
-        replace
-      />
-    );
-  }
-
   if (!session || !currentUser) {
     return (
       <Navigate
@@ -42,6 +29,10 @@ export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
         replace
       />
     );
+  }
+
+  if (currentUser.status === 'suspended') {
+    return <Navigate to="/acesso-negado" replace />;
   }
 
   if (!allowedRoles.includes(currentUser.role)) {

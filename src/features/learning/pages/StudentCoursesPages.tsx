@@ -19,7 +19,7 @@ import { services } from '@/services/service-registry';
 import type { EnrollmentWithCourse } from '@/types/dto.types';
 
 export function StudentCoursesPage() {
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const [enrollments, setEnrollments] = useState<EnrollmentWithCourse[]>([]);
   const [tab, setTab] = useState('all');
   const [search, setSearch] = useState('');
@@ -42,11 +42,14 @@ export function StudentCoursesPage() {
 
   useEffect(() => {
     void loadCourses();
-  }, [loadCourses, demoVersion]);
+  }, [loadCourses]);
 
   const filtered = useMemo(() => {
     return enrollments.filter((item) => {
-      if (tab === 'in_progress' && (item.progress.isCompleted || item.progress.completedLessons === 0)) {
+      if (
+        tab === 'in_progress' &&
+        (item.progress.isCompleted || item.progress.completedLessons === 0)
+      ) {
         return false;
       }
       if (tab === 'not_started' && item.progress.completedLessons > 0) {
@@ -70,7 +73,7 @@ export function StudentCoursesPage() {
     <VStack gap={5}>
       <PageHeader
         title="Meus Cursos"
-        subtitle="Gerencie todos os cursos em que você está matriculado no modo demonstração."
+        subtitle="Acompanhe e acesse todas as trilhas em que você está matriculado."
         actions={<Button variant="primary" label="Explorar Catálogo" href="/catalogo" />}
       />
 
@@ -80,8 +83,9 @@ export function StudentCoursesPage() {
           <Tab
             value="in_progress"
             label={`Em Andamento (${
-              enrollments.filter((e) => !e.progress.isCompleted && e.progress.completedLessons > 0)
-                .length
+              enrollments.filter(
+                (e) => !e.progress.isCompleted && e.progress.completedLessons > 0,
+              ).length
             })`}
           />
           <Tab
@@ -143,7 +147,7 @@ export function StudentCoursesPage() {
 }
 
 export function ContinueWatchingPage() {
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const [enrollments, setEnrollments] = useState<EnrollmentWithCourse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -164,7 +168,7 @@ export function ContinueWatchingPage() {
 
   useEffect(() => {
     void loadActive();
-  }, [loadActive, demoVersion]);
+  }, [loadActive]);
 
   return (
     <VStack gap={5}>
@@ -220,7 +224,7 @@ export function ContinueWatchingPage() {
 }
 
 export function CompletedCoursesPage() {
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const [completed, setCompleted] = useState<EnrollmentWithCourse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -241,13 +245,13 @@ export function CompletedCoursesPage() {
 
   useEffect(() => {
     void loadCompleted();
-  }, [loadCompleted, demoVersion]);
+  }, [loadCompleted]);
 
   return (
     <VStack gap={5}>
       <PageHeader
         title="Cursos Concluídos"
-        subtitle="Histórico de cursos finalizados com 100% de progresso simulado."
+        subtitle="Histórico completo de cursos finalizados com 100% de aproveitamento."
         actions={<Button variant="secondary" label="Ver Meus Badges" href="/aluno/badges" />}
       />
 

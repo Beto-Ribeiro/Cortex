@@ -6,11 +6,6 @@ import type {
   EnrollmentWithStudent,
 } from '@/types/dto.types';
 
-/**
- * Contrato de matriculas.
- * Etapa 1: implementado por MockEnrollmentService.
- * PLANEJADO PARA A ETAPA 2: sera implementado por SupabaseEnrollmentService.
- */
 export interface EnrollmentService {
   listStudentEnrollments(studentId: string): Promise<EnrollmentWithCourse[]>;
   listCourseEnrollments(courseId: string): Promise<EnrollmentWithStudent[]>;

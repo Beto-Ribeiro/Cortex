@@ -28,7 +28,6 @@ import {
   ResetPasswordPage,
   SessionExpiredPage,
 } from '@/features/auth/pages/AuthPages';
-import { DemoHubPage } from '@/features/auth/pages/DemoHubPage';
 import { LessonPlayerPage } from '@/features/learning/pages/LessonPlayerPage';
 import {
   CompletedCoursesPage,
@@ -83,11 +82,10 @@ export function AppRoutes() {
         <Route path="/contato" element={<ContactPage />} />
         <Route path="/termos" element={<TermsPage />} />
         <Route path="/privacidade" element={<PrivacyPage />} />
-        <Route path="/demo" element={<DemoHubPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
 
-      {/* Autenticacao Simulada */}
+      {/* Autenticacao */}
       <Route element={<AuthLayout />}>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/cadastro" element={<RegisterPage />} />

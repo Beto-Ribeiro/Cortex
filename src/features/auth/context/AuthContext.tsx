@@ -7,39 +7,32 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { demoSimulationControls, services } from '@/services/service-registry';
-import type { SimulatedSession, User, UserRole } from '@/types/domain.types';
-import type { RegisterUserInput } from '@/types/dto.types';
+import { isSupabaseConfigured } from '@/lib/supabase';
+import { services } from '@/services/service-registry';
+import type { AuthSession, PlatformSettings, User } from '@/types/domain.types';
+import type { RegisterUserInput, RegisterUserResult } from '@/types/dto.types';
 
 interface AuthContextValue {
-  session: SimulatedSession | null;
+  session: AuthSession | null;
   currentUser: User | null;
+  platformSettings: PlatformSettings | null;
   isLoading: boolean;
-  isForceError: boolean;
-  demoVersion: number;
-  loginWithCredentials: (email: string, password: string) => Promise<SimulatedSession>;
-  loginAsRole: (role: UserRole, userId?: string) => Promise<SimulatedSession>;
-  registerUser: (input: RegisterUserInput) => Promise<SimulatedSession>;
+  loginWithCredentials: (email: string, password: string) => Promise<AuthSession>;
+  registerUser: (input: RegisterUserInput) => Promise<RegisterUserResult>;
   logout: () => Promise<void>;
-  simulateSessionExpiry: () => Promise<void>;
-  clearSessionExpiry: () => Promise<void>;
   refreshCurrentUser: () => Promise<void>;
-  setForceError: (enabled: boolean) => void;
-  resetDemoData: () => void;
+  refreshPlatformSettings: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<SimulatedSession | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isForceError, setIsForceErrorState] = useState(() =>
-    demoSimulationControls.isForceErrorEnabled(),
-  );
-  const [demoVersion, setDemoVersion] = useState(0);
 
-  const loadUserForSession = useCallback(async (nextSession: SimulatedSession | null) => {
+  const loadUserForSession = useCallback(async (nextSession: AuthSession | null) => {
     if (!nextSession) {
       setCurrentUser(null);
       return;
@@ -48,21 +41,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCurrentUser(user);
   }, []);
 
+  const refreshPlatformSettings = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
+    try {
+      const settings = await services.users.getPlatformSettings();
+      setPlatformSettings(settings);
+    } catch {
+      // Ignora caso a tabela ainda nao esteja disponivel na inicializacao
+    }
+  }, []);
+
   useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setIsLoading(false);
+      return;
+    }
+
     let active = true;
+
     async function hydrate() {
       try {
-        const existing = await services.auth.getCurrentSession();
+        const [existing] = await Promise.all([
+          services.auth.getCurrentSession(),
+          refreshPlatformSettings(),
+        ]);
         if (!active) return;
         setSession(existing);
         await loadUserForSession(existing);
+      } catch {
+        if (active) {
+          setSession(null);
+          setCurrentUser(null);
+        }
       } finally {
         if (active) setIsLoading(false);
       }
     }
+
     void hydrate();
 
     const unsubscribe = services.auth.onSessionChange((next) => {
+      if (!active) return;
       setSession(next);
       if (!next) {
         setCurrentUser(null);
@@ -75,7 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false;
       unsubscribe();
     };
-  }, [loadUserForSession]);
+  }, [loadUserForSession, refreshPlatformSettings]);
 
   const loginWithCredentials = useCallback(async (email: string, password: string) => {
     const next = await services.auth.loginWithCredentials(email, password);
@@ -85,20 +104,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return next;
   }, []);
 
-  const loginAsRole = useCallback(async (role: UserRole, userId?: string) => {
-    const next = await services.auth.loginAsDemoRole(role, userId);
-    const user = await services.users.getUserById(next.activeUserId);
-    setSession(next);
-    setCurrentUser(user);
-    return next;
-  }, []);
-
   const registerUser = useCallback(async (input: RegisterUserInput) => {
-    const next = await services.auth.registerSimulatedUser(input);
-    const user = await services.users.getUserById(next.activeUserId);
-    setSession(next);
-    setCurrentUser(user);
-    return next;
+    const result = await services.auth.registerUser(input);
+    if (result.session) {
+      const user = await services.users.getUserById(result.session.activeUserId);
+      setSession(result.session);
+      setCurrentUser(user);
+    }
+    return result;
   }, []);
 
   const logout = useCallback(async () => {
@@ -107,67 +120,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCurrentUser(null);
   }, []);
 
-  const simulateSessionExpiry = useCallback(async () => {
-    await services.auth.simulateSessionExpiry();
-  }, []);
-
-  const clearSessionExpiry = useCallback(async () => {
-    const restored = await services.auth.clearSimulatedExpiry();
-    setSession(restored);
-  }, []);
-
   const refreshCurrentUser = useCallback(async () => {
     if (!session) return;
     const user = await services.users.getUserById(session.activeUserId);
     setCurrentUser(user);
   }, [session]);
 
-  const setForceError = useCallback((enabled: boolean) => {
-    demoSimulationControls.setForceError(enabled);
-    setIsForceErrorState(enabled);
-    setDemoVersion((v) => v + 1);
-  }, []);
-
-  const resetDemoData = useCallback(() => {
-    demoSimulationControls.resetDemoDatabase();
-    setIsForceErrorState(false);
-    setSession(null);
-    setCurrentUser(null);
-    setDemoVersion((v) => v + 1);
-  }, []);
-
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
       currentUser,
+      platformSettings,
       isLoading,
-      isForceError,
-      demoVersion,
       loginWithCredentials,
-      loginAsRole,
       registerUser,
       logout,
-      simulateSessionExpiry,
-      clearSessionExpiry,
       refreshCurrentUser,
-      setForceError,
-      resetDemoData,
+      refreshPlatformSettings,
     }),
     [
       session,
       currentUser,
+      platformSettings,
       isLoading,
-      isForceError,
-      demoVersion,
       loginWithCredentials,
-      loginAsRole,
       registerUser,
       logout,
-      simulateSessionExpiry,
-      clearSessionExpiry,
       refreshCurrentUser,
-      setForceError,
-      resetDemoData,
+      refreshPlatformSettings,
     ],
   );
 

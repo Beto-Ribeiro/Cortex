@@ -8,7 +8,7 @@ import { Section } from '@astryxdesign/core/Section';
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { TopNav, TopNavItem } from '@astryxdesign/core/TopNav';
 import { CortexLogo } from '@/components/common/CortexLogo';
-import { DemoEnvironmentBanner } from '@/components/common/DemoEnvironmentBanner';
+import { PlatformMaintenanceBanner } from '@/components/common/PlatformMaintenanceBanner';
 import { RoleGuard } from '@/components/guards/RoleGuard';
 import { useAuth } from '@/features/auth/context/AuthContext';
 
@@ -22,7 +22,7 @@ export function TeacherLayout() {
         height="fill"
         variant="elevated"
         contentPadding={4}
-        banner={<DemoEnvironmentBanner />}
+        banner={<PlatformMaintenanceBanner />}
         topNav={
           <TopNav
             label="Navegação do professor"
@@ -34,7 +34,11 @@ export function TeacherLayout() {
             startContent={
               <>
                 <TopNavItem label="Catálogo Público" href="/catalogo" />
-                <TopNavItem label="Estúdio Docente" href="/professor" isSelected={pathname.startsWith('/professor')} />
+                <TopNavItem
+                  label="Estúdio Docente"
+                  href="/professor"
+                  isSelected={pathname.startsWith('/professor')}
+                />
               </>
             }
             endContent={
@@ -52,12 +56,17 @@ export function TeacherLayout() {
             header={
               <SideNavHeading
                 heading="Área do Professor"
-                subheading={currentUser?.email ?? 'professor@demo.local'}
+                subheading={currentUser?.email ?? ''}
                 headingHref="/professor"
               />
             }
             topContent={
-              <Button variant="primary" width="100%" label="Criar Novo Curso" href="/professor/cursos/novo" />
+              <Button
+                variant="primary"
+                width="100%"
+                label="Criar Novo Curso"
+                href="/professor/cursos/novo"
+              />
             }
           >
             <SideNavSection title="Gestão de Ensino">
@@ -73,7 +82,8 @@ export function TeacherLayout() {
                 icon="viewColumns"
                 isSelected={
                   pathname === '/professor/cursos' ||
-                  (pathname.startsWith('/professor/cursos/') && pathname !== '/professor/cursos/novo')
+                  (pathname.startsWith('/professor/cursos/') &&
+                    pathname !== '/professor/cursos/novo')
                 }
               />
               <SideNavItem
@@ -91,7 +101,7 @@ export function TeacherLayout() {
                 isSelected={pathname === '/professor/alunos'}
               />
               <SideNavItem
-                label="Indicadores Simulados"
+                label="Indicadores"
                 href="/professor/indicadores"
                 icon="clock"
                 isSelected={pathname === '/professor/indicadores'}

@@ -1,7 +1,6 @@
 import { getSupabaseClient } from '@/lib/supabase';
 import { slugify } from '@/lib/validators';
 import type { CourseService } from '@/services/contracts/course.service';
-import { MockCourseService } from '@/services/mock/mock-course.service';
 import type {
   Category,
   CourseLevel,
@@ -22,11 +21,9 @@ import type {
   UpsertLessonInput,
   UpsertModuleInput,
 } from '@/types/dto.types';
-import {
-  isSchemaMissingError,
-  markSchemaMissingNotice,
-  resolveFallbackUserId,
-} from './supabase-fallback';
+import { recordAuditLog } from './audit-logger';
+
+const MATERIALS_BUCKET = 'course-materials';
 
 interface CourseRow {
   id: string;
@@ -48,28 +45,92 @@ interface CourseRow {
   updated_at: string;
 }
 
+interface InstructorRow {
+  id: string;
+  name: string;
+  email?: string | null;
+  role?: UserRole;
+  status?: 'active' | 'suspended';
+  title?: string | null;
+  bio?: string | null;
+  avatar_label?: string | null;
+  specialty?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export class SupabaseCourseService implements CourseService {
-  private fallback = new MockCourseService();
+  private async fetchInstructorsMap(teacherIds: string[]): Promise<Map<string, InstructorRow>> {
+    const uniqueIds = Array.from(new Set(teacherIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return new Map();
+
+    const supabase = getSupabaseClient();
+    const { data: rpcData, error: rpcErr } = await supabase.rpc('get_course_instructors', {
+      p_user_ids: uniqueIds,
+    });
+
+    if (!rpcErr && Array.isArray(rpcData)) {
+      return new Map((rpcData as InstructorRow[]).map((t) => [t.id, t]));
+    }
+
+    const { data: profileData } = await supabase
+      .from('profiles')
+      .select('id, name, email, role, status, title, bio, avatar_label, specialty, created_at, updated_at')
+      .in('id', uniqueIds);
+
+    return new Map(((profileData ?? []) as InstructorRow[]).map((t) => [t.id, t]));
+  }
+
+  private async fetchEnrollmentCountsMap(courseIds: string[]): Promise<Map<string, number>> {
+    const uniqueIds = Array.from(new Set(courseIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return new Map();
+
+    const supabase = getSupabaseClient();
+    const { data: rpcCounts, error: rpcErr } = await supabase.rpc(
+      'get_course_enrollment_counts',
+      { p_course_ids: uniqueIds },
+    );
+
+    if (!rpcErr && Array.isArray(rpcCounts)) {
+      return new Map(
+        (rpcCounts as Array<{ course_id: string; active_count: number | string }>).map((r) => [
+          r.course_id,
+          Number(r.active_count) || 0,
+        ]),
+      );
+    }
+
+    const { data: enrs } = await supabase
+      .from('enrollments')
+      .select('course_id, status')
+      .in('course_id', uniqueIds)
+      .neq('status', 'cancelled');
+
+    const map = new Map<string, number>();
+    for (const row of (enrs ?? []) as Array<{ course_id: string }>) {
+      map.set(row.course_id, (map.get(row.course_id) ?? 0) + 1);
+    }
+    return map;
+  }
 
   private async hydrateSummaries(rows: CourseRow[]): Promise<CourseSummary[]> {
+    if (rows.length === 0) return [];
+
     const supabase = getSupabaseClient();
-    const [{ data: cats }, { data: teachers }, { data: mods }, { data: lessons }, { data: enrs }] =
+    const courseIds = rows.map((r) => r.id);
+    const teacherIds = rows.map((r) => r.teacher_id);
+
+    const [{ data: cats }, teacherMap, { data: mods }, { data: lessons }, countsMap] =
       await Promise.all([
         supabase.from('categories').select('id, name, slug'),
-        supabase.from('profiles').select('id, name, title'),
-        supabase.from('modules').select('id, course_id'),
-        supabase.from('lessons').select('id, course_id'),
-        supabase.from('enrollments').select('id, course_id, status'),
+        this.fetchInstructorsMap(teacherIds),
+        supabase.from('modules').select('id, course_id').in('course_id', courseIds),
+        supabase.from('lessons').select('id, course_id').in('course_id', courseIds),
+        this.fetchEnrollmentCountsMap(courseIds),
       ]);
 
     const catMap = new Map(
       ((cats ?? []) as Array<{ id: string; name: string; slug: string }>).map((c) => [c.id, c]),
-    );
-    const teacherMap = new Map(
-      ((teachers ?? []) as Array<{ id: string; name: string; title?: string }>).map((t) => [
-        t.id,
-        t,
-      ]),
     );
 
     return rows.map((row) => {
@@ -97,14 +158,13 @@ export class SupabaseCourseService implements CourseService {
         categorySlug: cat?.slug ?? 'geral',
         teacherName: teacher?.name ?? 'Docente Cortex',
         teacherTitle: teacher?.title ?? undefined,
-        modulesCount: (mods ?? []).filter((m: { course_id: string }) => m.course_id === row.id)
-          .length,
-        lessonsCount: (lessons ?? []).filter((l: { course_id: string }) => l.course_id === row.id)
-          .length,
-        enrolledStudentsCount: (enrs ?? []).filter(
-          (e: { course_id: string; status: string }) =>
-            e.course_id === row.id && e.status !== 'cancelled',
+        modulesCount: ((mods ?? []) as Array<{ course_id: string }>).filter(
+          (m) => m.course_id === row.id,
         ).length,
+        lessonsCount: ((lessons ?? []) as Array<{ course_id: string }>).filter(
+          (l) => l.course_id === row.id,
+        ).length,
+        enrolledStudentsCount: countsMap.get(row.id) ?? 0,
       };
     });
   }
@@ -150,11 +210,7 @@ export class SupabaseCourseService implements CourseService {
       .order('updated_at', { ascending: false });
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.listPublicCourses(filter);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao carregar catálogo de cursos: ${error.message}`);
     }
 
     const hydrated = await this.hydrateSummaries((data ?? []) as CourseRow[]);
@@ -169,11 +225,7 @@ export class SupabaseCourseService implements CourseService {
     }
     const { data, error } = await query;
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.listAllCoursesForAdmin(filter);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao carregar cursos: ${error.message}`);
     }
 
     const hydrated = await this.hydrateSummaries((data ?? []) as CourseRow[]);
@@ -192,11 +244,7 @@ export class SupabaseCourseService implements CourseService {
       .order('updated_at', { ascending: false });
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.listTeacherCourses(await resolveFallbackUserId(teacherId), filter);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao carregar cursos do professor: ${error.message}`);
     }
 
     const hydrated = await this.hydrateSummaries((data ?? []) as CourseRow[]);
@@ -216,15 +264,30 @@ export class SupabaseCourseService implements CourseService {
       .maybeSingle();
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.getCourseBySlug(slug, viewerRole, viewerId);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao buscar curso: ${error.message}`);
     }
 
     if (!data) return null;
-    return this.getCourseById((data as CourseRow).id);
+    const row = data as CourseRow;
+
+    if (row.status !== 'published') {
+      const canPreview =
+        viewerRole === 'admin' || (Boolean(viewerId) && row.teacher_id === viewerId);
+      if (!canPreview && viewerId) {
+        const { data: enr } = await supabase
+          .from('enrollments')
+          .select('id')
+          .eq('course_id', row.id)
+          .eq('student_id', viewerId)
+          .neq('status', 'cancelled')
+          .maybeSingle();
+        if (!enr) return null;
+      } else if (!canPreview) {
+        return null;
+      }
+    }
+
+    return this.getCourseById(row.id);
   }
 
   async getCourseById(courseId: string): Promise<CourseDetail | null> {
@@ -236,26 +299,21 @@ export class SupabaseCourseService implements CourseService {
       .maybeSingle();
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.getCourseById(courseId);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao carregar curso: ${error.message}`);
     }
 
     if (!courseRow) return null;
     const row = courseRow as CourseRow;
     const [summary] = await this.hydrateSummaries([row]);
 
-    const [{ data: mods }, { data: lessons }, { data: teacherRow }, { data: badgeRow }] =
-      await Promise.all([
-        supabase.from('modules').select('*').eq('course_id', courseId).order('sort_order'),
-        supabase.from('lessons').select('*').eq('course_id', courseId).order('sort_order'),
-        supabase.from('profiles').select('*').eq('id', row.teacher_id).maybeSingle(),
-        row.badge_id
-          ? supabase.from('badges').select('*').eq('id', row.badge_id).maybeSingle()
-          : Promise.resolve({ data: null }),
-      ]);
+    const [{ data: mods }, { data: lessons }, teacherMap, { data: badgeRow }] = await Promise.all([
+      supabase.from('modules').select('*').eq('course_id', courseId).order('sort_order'),
+      supabase.from('lessons').select('*').eq('course_id', courseId).order('sort_order'),
+      this.fetchInstructorsMap([row.teacher_id]),
+      row.badge_id
+        ? supabase.from('badges').select('*').eq('id', row.badge_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
 
     const lessonIds = ((lessons ?? []) as Array<{ id: string }>).map((l) => l.id);
     const { data: mats } =
@@ -317,38 +375,35 @@ export class SupabaseCourseService implements CourseService {
               filename: string;
               mime_type: string;
               size_bytes: number;
+              storage_path?: string | null;
               preview_url?: string | null;
               created_at: string;
             }>
           )
             .filter((mat) => mat.lesson_id === l.id)
-            .map((mat) => ({
-              id: mat.id,
-              lessonId: mat.lesson_id,
-              title: mat.title,
-              filename: mat.filename,
-              mimeType: mat.mime_type,
-              sizeBytes: mat.size_bytes,
-              previewUrl: mat.preview_url ?? undefined,
-              isSimulated: true as const,
-              createdAt: mat.created_at,
-            })),
+            .map((mat) => {
+              const resolvedUrl =
+                mat.preview_url ??
+                (mat.storage_path
+                  ? supabase.storage.from(MATERIALS_BUCKET).getPublicUrl(mat.storage_path).data
+                      .publicUrl
+                  : undefined);
+              return {
+                id: mat.id,
+                lessonId: mat.lesson_id,
+                title: mat.title,
+                filename: mat.filename,
+                mimeType: mat.mime_type,
+                sizeBytes: Number(mat.size_bytes) || 0,
+                storagePath: mat.storage_path ?? undefined,
+                downloadUrl: resolvedUrl,
+                createdAt: mat.created_at,
+              };
+            }),
         })),
     }));
 
-    const t = teacherRow as {
-      id: string;
-      name: string;
-      email: string;
-      role: UserRole;
-      status: 'active' | 'suspended';
-      title?: string | null;
-      bio?: string | null;
-      avatar_label: string;
-      specialty?: string | null;
-      created_at: string;
-      updated_at: string;
-    } | null;
+    const t = teacherMap.get(row.teacher_id);
 
     return {
       ...summary,
@@ -368,15 +423,15 @@ export class SupabaseCourseService implements CourseService {
         ? {
             id: t.id,
             name: t.name,
-            email: t.email,
-            role: t.role,
-            status: t.status,
+            email: t.email ?? '',
+            role: t.role ?? 'teacher',
+            status: t.status ?? 'active',
             title: t.title ?? undefined,
             bio: t.bio ?? undefined,
-            avatarLabel: t.avatar_label,
+            avatarLabel: t.avatar_label ?? 'PR',
             specialty: t.specialty ?? undefined,
-            createdAt: t.created_at,
-            updatedAt: t.updated_at,
+            createdAt: t.created_at ?? row.created_at,
+            updatedAt: t.updated_at ?? row.updated_at,
           }
         : {
             id: row.teacher_id,
@@ -394,7 +449,15 @@ export class SupabaseCourseService implements CourseService {
   async createCourse(teacherId: string, input: UpsertCourseInput): Promise<CourseDetail> {
     const supabase = getSupabaseClient();
     const id = `course-${crypto.randomUUID().slice(0, 8)}`;
-    const slug = `${slugify(input.slug || input.title) || 'curso'}-${id.slice(-4)}`;
+    const baseSlug = slugify(input.slug || input.title) || 'curso';
+
+    const { data: existingSlug } = await supabase
+      .from('courses')
+      .select('id')
+      .eq('slug', baseSlug)
+      .maybeSingle();
+
+    const slug = existingSlug ? `${baseSlug}-${id.slice(-4)}` : baseSlug;
 
     const { error } = await supabase.from('courses').insert({
       id,
@@ -414,12 +477,15 @@ export class SupabaseCourseService implements CourseService {
     });
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.createCourse(await resolveFallbackUserId(teacherId), input);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao criar curso: ${error.message}`);
     }
+
+    await recordAuditLog({
+      action: 'COURSE_CREATED',
+      targetType: 'course',
+      targetId: id,
+      details: `Curso "${input.title.trim()}" criado em rascunho.`,
+    });
 
     const detail = await this.getCourseById(id);
     if (!detail) throw new Error('Curso criado, mas não foi possível carregá-lo.');
@@ -443,11 +509,7 @@ export class SupabaseCourseService implements CourseService {
 
     const { error } = await supabase.from('courses').update(patch).eq('id', courseId);
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.updateCourse(courseId, input);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao atualizar curso: ${error.message}`);
     }
 
     const detail = await this.getCourseById(courseId);
@@ -461,6 +523,50 @@ export class SupabaseCourseService implements CourseService {
     moderationNote?: string,
   ): Promise<CourseDetail> {
     const supabase = getSupabaseClient();
+
+    if (status === 'published') {
+      const { count: lessonsCount } = await supabase
+        .from('lessons')
+        .select('id', { count: 'exact', head: true })
+        .eq('course_id', courseId);
+
+      if (!lessonsCount || lessonsCount < 1) {
+        throw new Error('Adicione pelo menos 1 módulo e 1 aula antes de publicar o curso.');
+      }
+
+      const { data: settingsRow } = await supabase
+        .from('platform_settings')
+        .select('require_moderation_before_publish')
+        .eq('id', 'global')
+        .maybeSingle();
+
+      const requiresModeration = Boolean(
+        (settingsRow as { require_moderation_before_publish?: boolean } | null)
+          ?.require_moderation_before_publish,
+      );
+
+      if (requiresModeration) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const uid = sessionData.session?.user?.id;
+        const { data: caller } = uid
+          ? await supabase.from('profiles').select('role').eq('id', uid).maybeSingle()
+          : { data: null };
+
+        if ((caller as { role?: UserRole } | null)?.role !== 'admin') {
+          await supabase
+            .from('courses')
+            .update({
+              moderation_note: 'Submetido pelo professor para aprovação administrativa.',
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', courseId);
+          throw new Error(
+            'A plataforma exige moderação administrativa antes da publicação. Seu curso foi encaminhado para análise.',
+          );
+        }
+      }
+    }
+
     const { error } = await supabase
       .from('courses')
       .update({
@@ -471,15 +577,24 @@ export class SupabaseCourseService implements CourseService {
       .eq('id', courseId);
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.updateCourseStatus(courseId, status, moderationNote);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao alterar status do curso: ${error.message}`);
     }
 
     const detail = await this.getCourseById(courseId);
     if (!detail) throw new Error('Curso não encontrado.');
+
+    await recordAuditLog({
+      action:
+        status === 'published'
+          ? 'COURSE_PUBLISHED'
+          : status === 'archived'
+            ? 'COURSE_ARCHIVED'
+            : 'COURSE_DRAFTED',
+      targetType: 'course',
+      targetId: courseId,
+      details: `Status do curso "${detail.title}" alterado para ${status}.`,
+    });
+
     return detail;
   }
 
@@ -487,12 +602,14 @@ export class SupabaseCourseService implements CourseService {
     const supabase = getSupabaseClient();
     const { error } = await supabase.from('courses').delete().eq('id', courseId);
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.deleteCourse(courseId);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao excluir curso: ${error.message}`);
     }
+    await recordAuditLog({
+      action: 'COURSE_DELETED',
+      targetType: 'course',
+      targetId: courseId,
+      details: `Curso ${courseId} removido permanentemente.`,
+    });
   }
 
   async createModule(courseId: string, input: UpsertModuleInput): Promise<CourseModule> {
@@ -513,11 +630,7 @@ export class SupabaseCourseService implements CourseService {
     });
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.createModule(courseId, input);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao criar módulo: ${error.message}`);
     }
 
     return {
@@ -543,11 +656,7 @@ export class SupabaseCourseService implements CourseService {
       .single();
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.updateModule(moduleId, input);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao atualizar módulo: ${error.message}`);
     }
 
     const row = data as {
@@ -576,9 +685,8 @@ export class SupabaseCourseService implements CourseService {
         .eq('id', orderedModuleIds[i])
         .eq('course_id', courseId);
 
-      if (error && isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.reorderModules(courseId, orderedModuleIds);
+      if (error) {
+        throw new Error(`Erro ao reordenar módulos: ${error.message}`);
       }
     }
 
@@ -590,11 +698,7 @@ export class SupabaseCourseService implements CourseService {
     const supabase = getSupabaseClient();
     const { error } = await supabase.from('modules').delete().eq('id', moduleId);
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.deleteModule(moduleId);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao excluir módulo: ${error.message}`);
     }
   }
 
@@ -607,11 +711,7 @@ export class SupabaseCourseService implements CourseService {
       .single();
 
     if (modErr) {
-      if (isSchemaMissingError(modErr)) {
-        markSchemaMissingNotice(modErr);
-        return this.fallback.createLesson(moduleId, input);
-      }
-      throw new Error(modErr.message);
+      throw new Error(`Módulo não encontrado: ${modErr.message}`);
     }
 
     const { count } = await supabase
@@ -636,10 +736,12 @@ export class SupabaseCourseService implements CourseService {
       text_content: input.textContent?.trim() || null,
       is_preview_free: input.isPreviewFree,
       is_unavailable: Boolean(input.isUnavailable),
-      unavailable_reason: input.unavailableReason ?? null,
+      unavailable_reason: input.unavailableReason?.trim() || null,
     });
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error(`Erro ao criar aula: ${error.message}`);
+    }
 
     return {
       id,
@@ -654,7 +756,7 @@ export class SupabaseCourseService implements CourseService {
       textContent: input.textContent?.trim() || undefined,
       isPreviewFree: input.isPreviewFree,
       isUnavailable: input.isUnavailable,
-      unavailableReason: input.unavailableReason,
+      unavailableReason: input.unavailableReason?.trim() || undefined,
       materials: [],
     };
   }
@@ -682,11 +784,7 @@ export class SupabaseCourseService implements CourseService {
       .single();
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.updateLesson(lessonId, input);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao atualizar aula: ${error.message}`);
     }
 
     const row = data as {
@@ -732,23 +830,56 @@ export class SupabaseCourseService implements CourseService {
         .eq('id', orderedLessonIds[i])
         .eq('module_id', moduleId);
 
-      if (error && isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.reorderLessons(moduleId, orderedLessonIds);
+      if (error) {
+        throw new Error(`Erro ao reordenar aulas: ${error.message}`);
       }
     }
-    return [];
+
+    const { data: rows } = await supabase
+      .from('lessons')
+      .select('*')
+      .eq('module_id', moduleId)
+      .order('sort_order');
+
+    return (
+      (rows ?? []) as Array<{
+        id: string;
+        module_id: string;
+        course_id: string;
+        title: string;
+        summary: string;
+        sort_order: number;
+        content_type: LessonContentType;
+        duration_minutes: number;
+        video_url?: string | null;
+        text_content?: string | null;
+        is_preview_free: boolean;
+        is_unavailable: boolean;
+        unavailable_reason?: string | null;
+      }>
+    ).map((l) => ({
+      id: l.id,
+      moduleId: l.module_id,
+      courseId: l.course_id,
+      title: l.title,
+      summary: l.summary,
+      order: l.sort_order,
+      contentType: l.content_type,
+      durationMinutes: l.duration_minutes,
+      videoUrl: l.video_url ?? undefined,
+      textContent: l.text_content ?? undefined,
+      isPreviewFree: l.is_preview_free,
+      isUnavailable: l.is_unavailable,
+      unavailableReason: l.unavailable_reason ?? undefined,
+      materials: [],
+    }));
   }
 
   async deleteLesson(lessonId: string): Promise<void> {
     const supabase = getSupabaseClient();
     const { error } = await supabase.from('lessons').delete().eq('id', lessonId);
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.deleteLesson(lessonId);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao excluir aula: ${error.message}`);
     }
   }
 
@@ -760,11 +891,7 @@ export class SupabaseCourseService implements CourseService {
     ]);
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.listCategories();
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao carregar categorias: ${error.message}`);
     }
 
     return (
@@ -785,9 +912,8 @@ export class SupabaseCourseService implements CourseService {
       iconName: c.icon_name,
       order: c.sort_order,
       isActive: c.is_active,
-      publishedCoursesCount: (courses ?? []).filter(
-        (course: { category_id: string; status: string }) =>
-          course.category_id === c.id && course.status === 'published',
+      publishedCoursesCount: ((courses ?? []) as Array<{ category_id: string; status: string }>).filter(
+        (course) => course.category_id === c.id && course.status === 'published',
       ).length,
     }));
   }
@@ -801,11 +927,7 @@ export class SupabaseCourseService implements CourseService {
       .maybeSingle();
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.getCategoryBySlug(slug);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao buscar categoria: ${error.message}`);
     }
 
     if (!data) return null;
@@ -834,22 +956,41 @@ export class SupabaseCourseService implements CourseService {
     const id = input.id ?? `cat-${crypto.randomUUID().slice(0, 8)}`;
     const slug = slugify(input.slug || input.name) || 'categoria';
 
+    let sortOrder = 1;
+    if (input.id) {
+      const { data: existing } = await supabase
+        .from('categories')
+        .select('sort_order')
+        .eq('id', input.id)
+        .maybeSingle();
+      sortOrder = (existing as { sort_order?: number } | null)?.sort_order ?? 1;
+    } else {
+      const { count } = await supabase
+        .from('categories')
+        .select('id', { count: 'exact', head: true });
+      sortOrder = (count ?? 0) + 1;
+    }
+
     const { error } = await supabase.from('categories').upsert({
       id,
       name: input.name.trim(),
       slug,
       description: input.description.trim(),
       icon_name: input.iconName || 'viewColumns',
+      sort_order: sortOrder,
       is_active: input.isActive,
     });
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.upsertCategory(input);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao salvar categoria: ${error.message}`);
     }
+
+    await recordAuditLog({
+      action: input.id ? 'CATEGORY_UPDATED' : 'CATEGORY_CREATED',
+      targetType: 'category',
+      targetId: id,
+      details: `Categoria "${input.name.trim()}" salva.`,
+    });
 
     return {
       id,
@@ -857,20 +998,34 @@ export class SupabaseCourseService implements CourseService {
       slug,
       description: input.description.trim(),
       iconName: input.iconName || 'viewColumns',
-      order: 1,
+      order: sortOrder,
       isActive: input.isActive,
     };
   }
 
   async deleteCategory(categoryId: string): Promise<void> {
     const supabase = getSupabaseClient();
+    const { count } = await supabase
+      .from('courses')
+      .select('id', { count: 'exact', head: true })
+      .eq('category_id', categoryId);
+
+    if (count && count > 0) {
+      throw new Error(
+        'Não é possível excluir esta categoria pois existem cursos vinculados a ela.',
+      );
+    }
+
     const { error } = await supabase.from('categories').delete().eq('id', categoryId);
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.deleteCategory(categoryId);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao excluir categoria: ${error.message}`);
     }
+
+    await recordAuditLog({
+      action: 'CATEGORY_DELETED',
+      targetType: 'category',
+      targetId: categoryId,
+      details: `Categoria ${categoryId} excluída.`,
+    });
   }
 }

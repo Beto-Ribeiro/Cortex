@@ -22,7 +22,7 @@ import type {
 } from '@/types/dto.types';
 
 export function StudentDashboardPage() {
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const [enrollments, setEnrollments] = useState<EnrollmentWithCourse[]>([]);
   const [overall, setOverall] = useState<StudentOverallProgress | null>(null);
   const [badges, setBadges] = useState<StudentBadgeStatus[]>([]);
@@ -51,7 +51,7 @@ export function StudentDashboardPage() {
 
   useEffect(() => {
     void loadDashboard();
-  }, [loadDashboard, demoVersion]);
+  }, [loadDashboard]);
 
   const continueCourse = enrollments.find((item) => !item.progress.isCompleted) ?? enrollments[0];
   const unlockedBadges = badges.filter((b) => b.isUnlocked);
@@ -60,7 +60,7 @@ export function StudentDashboardPage() {
     <VStack gap={5}>
       <PageHeader
         title={`Olá, ${currentUser?.name ?? 'Aluno'}`}
-        subtitle="Acompanhe seus cursos em andamento, retome sua última aula e veja suas conquistas."
+        subtitle="Acompanhe seus cursos em andamento, retome sua última aula e visualize suas conquistas."
         actions={<Button variant="primary" label="Explorar Catálogo" href="/catalogo" />}
       />
 
@@ -83,7 +83,7 @@ export function StudentDashboardPage() {
               <StatMetricCard
                 label="Aulas Concluídas"
                 value={overall.totalLessonsCompleted}
-                helperText={`${overall.estimatedHoursStudied}h estudadas (estim.)`}
+                helperText={`${overall.estimatedHoursStudied}h estudadas`}
                 badgeLabel="Progresso"
                 badgeVariant="success"
               />
@@ -95,7 +95,7 @@ export function StudentDashboardPage() {
               <StatMetricCard
                 label="Badges Conquistados"
                 value={`${overall.unlockedBadgesCount}/${overall.totalBadgesCount}`}
-                helperText="Conquistas simuladas"
+                helperText="Conquistas desbloqueadas"
                 badgeLabel="Gamificação"
                 badgeVariant="warning"
               />
@@ -108,8 +108,8 @@ export function StudentDashboardPage() {
                 <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
                   <Badge label="Continuar Assistindo" variant="info" />
                   <Text size="sm" color="secondary">
-                    {continueCourse.progress.completedLessons} de {continueCourse.progress.totalLessons}{' '}
-                    aulas concluídas
+                    {continueCourse.progress.completedLessons} de{' '}
+                    {continueCourse.progress.totalLessons} aulas concluídas
                   </Text>
                 </HStack>
                 <Heading level={2}>{continueCourse.course.title}</Heading>
@@ -126,11 +126,15 @@ export function StudentDashboardPage() {
                   <Button
                     variant="primary"
                     label="Retomar Aula Agora"
-                    href={`/aluno/cursos/${continueCourse.course.id}/aulas/${
+                    href={
                       continueCourse.progress.nextLessonId ??
-                      continueCourse.enrollment.lastAccessedLessonId ??
-                      ''
-                    }`}
+                      continueCourse.enrollment.lastAccessedLessonId
+                        ? `/aluno/cursos/${continueCourse.course.id}/aulas/${
+                            continueCourse.progress.nextLessonId ??
+                            continueCourse.enrollment.lastAccessedLessonId
+                          }`
+                        : `/cursos/${continueCourse.course.slug}`
+                    }
                   />
                   <Button variant="secondary" label="Ver Meus Cursos" href="/aluno/cursos" />
                 </HStack>
@@ -141,8 +145,8 @@ export function StudentDashboardPage() {
               <VStack gap={3}>
                 <Heading level={2}>Você ainda não iniciou nenhum curso</Heading>
                 <Text color="secondary">
-                  Escolha um curso no catálogo público para fazer sua matrícula simulada e começar a
-                  acumular progresso e badges.
+                  Escolha um curso no catálogo público para matricular-se gratuitamente e começar a
+                  registrar seu progresso e conquistar badges.
                 </Text>
                 <HStack>
                   <Button variant="primary" label="Explorar Catálogo" href="/catalogo" />

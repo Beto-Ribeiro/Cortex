@@ -18,29 +18,30 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { CortexLogo } from '@/components/common/CortexLogo';
 import { PageHeader } from '@/components/common/PageHeader';
 import { isValidEmail, validateMinLength, validateRequired } from '@/lib/validators';
+import { recordAuditLog } from '@/services/supabase/audit-logger';
 
 export function AboutPage() {
   return (
     <VStack gap={5}>
       <PageHeader
         title="Sobre o Cortex"
-        subtitle="Arquitetura educacional centrada na sabedoria estruturada e em experiência frontend validada antes do backend."
+        subtitle="Plataforma educacional focada em ensino estruturado, trilhas modulares e acompanhamento de evolução real."
         breadcrumbs={[{ label: 'Início', href: '/' }, { label: 'Sobre' }]}
       />
 
       <Card padding={5}>
         <VStack gap={4}>
           <CortexLogo size="lg" />
-          <Heading level={2}>Desenvolvimento em Duas Etapas</Heading>
+          <Heading level={2}>Nossa Proposta Educacional</Heading>
           <Text>
-            O Cortex foi projetado para validar rigorosamente a jornada de visitantes, alunos,
-            professores e administradores durante a Etapa 1 (Frontend) utilizando React 19,
-            TypeScript, Astryx Design System (tema Gothic) e contratos de serviço desacoplados.
+            O Cortex reúne estudantes, professores especialistas e gestores acadêmicos em um
+            ambiente moderno de ensino contínuo. Cada curso é organizado em módulos progressivos
+            com suporte a aulas em vídeo, conteúdo textual em Markdown e arquivos complementares.
           </Text>
           <Text color="secondary">
-            Todos os dados exibidos nesta fase são simulados localmente para demonstração de fluxo.
-            Na Etapa 2 (planejada e documentada), os contratos serão conectados ao Supabase Auth,
-            PostgreSQL com políticas RLS e Supabase Storage sem necessidade de reescrever telas.
+            Toda a plataforma opera com autenticação segura, controle de acesso baseado em perfis
+            (Aluno, Professor e Administrador), armazenamento em nuvem de materiais didáticos e
+            registro persistente de progresso e conquistas.
           </Text>
         </VStack>
       </Card>
@@ -50,8 +51,8 @@ export function AboutPage() {
           <VStack gap={2}>
             <Heading level={3}>Para Alunos</Heading>
             <Text size="sm" color="secondary">
-              Player unificado para vídeo, texto, arquivos e conteúdo misto, com progresso em tempo
-              real e badges de conquista.
+              Ambiente de estudo dedicado para vídeo, leitura técnica e materiais para download, com
+              sincronização automática de progresso e medalhas de conquista.
             </Text>
           </VStack>
         </Card>
@@ -59,8 +60,8 @@ export function AboutPage() {
           <VStack gap={2}>
             <Heading level={3}>Para Professores</Heading>
             <Text size="sm" color="secondary">
-              Estúdio completo para estruturar módulos, reordenar aulas, simular anexos de materiais e
-              pré-visualizar o curso antes de publicar.
+              Estúdio docente para criar cursos, ordenar módulos e aulas, anexar arquivos de apoio e
+              acompanhar métricas reais de conclusão das turmas.
             </Text>
           </VStack>
         </Card>
@@ -68,8 +69,8 @@ export function AboutPage() {
           <VStack gap={2}>
             <Heading level={3}>Para Administradores</Heading>
             <Text size="sm" color="secondary">
-              Governança de usuários, fila de moderação, gestão de categorias, badges, matrículas e
-              trilha de auditoria simulada.
+              Governança completa de usuários, fila de moderação editorial, catálogo de categorias,
+              regras de gamificação, matrículas e auditoria.
             </Text>
           </VStack>
         </Card>
@@ -103,36 +104,43 @@ export function ContactPage() {
     if (Object.keys(nextErrors).length > 0) return;
 
     setIsSubmitting(true);
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    setIsSubmitting(false);
-    setSentSuccess(true);
-    setName('');
-    setEmail('');
-    setMessage('');
-    showToast({
-      body: 'Solicitação de suporte simulada registrada com sucesso.',
-      type: 'info',
-    });
+    try {
+      await recordAuditLog({
+        action: 'SUPPORT_CONTACT_SENT',
+        targetType: 'settings',
+        details: `Contato enviado por ${name.trim()} (${email.trim()}) — Assunto: ${topic}.`,
+      });
+      setSentSuccess(true);
+      setName('');
+      setEmail('');
+      setMessage('');
+      showToast({
+        body: 'Sua mensagem foi registrada com sucesso. Nossa equipe responderá por e-mail.',
+        type: 'info',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
     <VStack gap={5}>
       <PageHeader
         title="Contato e Suporte"
-        subtitle="Tire dúvidas sobre a demonstração do Cortex ou envie uma mensagem simulada."
+        subtitle="Fale com nossa equipe acadêmica ou tire dúvidas sobre cursos e acesso."
         breadcrumbs={[{ label: 'Início', href: '/' }, { label: 'Contato' }]}
       />
 
       <Grid columns={{ minWidth: 280 }} gap={5}>
         <Card padding={5}>
           <VStack gap={4}>
-            <Heading level={2}>Enviar Mensagem (Simulado)</Heading>
+            <Heading level={2}>Enviar Mensagem</Heading>
 
             {sentSuccess && (
               <Banner
                 status="success"
-                title="Mensagem recebida na demonstração"
-                description="Este envio valida o formulário localmente sem acionar backend real."
+                title="Mensagem enviada com sucesso"
+                description="Recebemos sua solicitação e entraremos em contato pelo e-mail informado."
               />
             )}
 
@@ -160,9 +168,9 @@ export function ContactPage() {
                   value={topic}
                   onChange={(val) => setTopic(val ?? 'duvida')}
                   options={[
-                    { value: 'duvida', label: 'Dúvida sobre cursos' },
-                    { value: 'suporte', label: 'Suporte técnico na demonstração' },
-                    { value: 'docente', label: 'Quero atuar como professor' },
+                    { value: 'duvida', label: 'Dúvida sobre cursos e matrículas' },
+                    { value: 'suporte', label: 'Suporte técnico na plataforma' },
+                    { value: 'docente', label: 'Quero lecionar como professor' },
                   ]}
                 />
                 <TextArea
@@ -171,7 +179,7 @@ export function ContactPage() {
                   rows={4}
                   value={message}
                   onChange={setMessage}
-                  placeholder="Descreva sua dúvida com pelo menos 15 caracteres..."
+                  placeholder="Descreva sua solicitação com pelo menos 15 caracteres..."
                   status={errors.message ? { type: 'error', message: errors.message } : undefined}
                 />
                 <Button
@@ -192,30 +200,31 @@ export function ContactPage() {
             <CollapsibleGroup defaultValue="faq-1">
               <Collapsible
                 value="faq-1"
-                trigger={<Text weight="semibold">Os dados salvos vão para algum banco de dados?</Text>}
+                trigger={<Text weight="semibold">Como funcionam as matrículas nos cursos?</Text>}
               >
                 <Text size="sm" color="secondary">
-                  Não. Durante a Etapa 1 todas as operações usam serviços Mock e estado temporário no
-                  navegador. A persistência real no Supabase será feita somente na Etapa 2.
+                  Basta criar uma conta com perfil de Aluno, acessar qualquer curso publicado no
+                  catálogo e clicar em Matricular-se Gratuitamente para iniciar imediatamente.
                 </Text>
               </Collapsible>
               <Collapsible
                 value="faq-2"
-                trigger={<Text weight="semibold">Como testo os perfis de Aluno, Professor e Admin?</Text>}
+                trigger={<Text weight="semibold">Como posso publicar cursos como Professor?</Text>}
               >
                 <Text size="sm" color="secondary">
-                  Use os botões rápidos na barra superior de demonstração ou acesse a página Central
-                  Demo (/demo) para entrar com 1 clique.
+                  Crie sua conta selecionando o perfil Professor (ou solicite habilitação à
+                  administração). No Estúdio Docente você pode criar cursos, adicionar módulos,
+                  aulas, materiais complementares e publicar no catálogo.
                 </Text>
               </Collapsible>
               <Collapsible
                 value="faq-3"
-                trigger={<Text weight="semibold">Como conquisto um Badge na demonstração?</Text>}
+                trigger={<Text weight="semibold">Como funcionam os Badges de conquista?</Text>}
               >
                 <Text size="sm" color="secondary">
-                  Entre como Aluno (aluno@demo.local), abra o curso "Arquitetura Frontend Escalável"
-                  (que já está em 75%) e conclua a última aula para liberar o badge "Arquiteto do
-                  Córtex".
+                  Ao concluir sua primeira aula ou finalizar 100% das aulas de um curso, o Cortex
+                  avalia automaticamente os critérios de conquistas e registra os badges na sua
+                  conta.
                 </Text>
               </Collapsible>
             </CollapsibleGroup>
@@ -230,27 +239,28 @@ export function TermsPage() {
   return (
     <VStack gap={4}>
       <PageHeader
-        title="Termos de Uso (Demonstração)"
-        subtitle="Documento institucional referente à versão de demonstração frontend do Cortex."
+        title="Termos de Uso"
+        subtitle="Condições gerais de utilização da plataforma educacional Cortex LMS."
         breadcrumbs={[{ label: 'Início', href: '/' }, { label: 'Termos de Uso' }]}
       />
       <Card padding={5}>
         <VStack gap={3}>
-          <Heading level={2}>1. Natureza da Etapa 1</Heading>
+          <Heading level={2}>1. Uso da Plataforma</Heading>
           <Text>
-            Esta aplicação encontra-se em Modo de Demonstração (Etapa 1 - Frontend). Nenhuma conta,
-            matrícula, certificado ou arquivo anexado possui validade jurídica ou persistência em
-            servidor nesta fase.
+            Ao criar uma conta no Cortex LMS, o usuário compromete-se a fornecer informações
+            verídicas, manter a confidencialidade de suas credenciais e utilizar os recursos
+            educacionais de acordo com a legislação aplicável.
           </Text>
-          <Heading level={2}>2. Dados Fictícios</Heading>
+          <Heading level={2}>2. Propriedade Intelectual e Conteúdo Docente</Heading>
           <Text color="secondary">
-            Todas as contas (@demo.local), cursos, indicadores e registros de log apresentados são
-            exclusivamente fictícios para validação de experiência de usuário.
+            Os cursos, aulas, vídeos, textos e materiais complementares disponibilizados pertencem
+            aos respectivos professores autores e à plataforma, sendo vedada a redistribuição não
+            autorizada.
           </Text>
-          <Heading level={2}>3. Evolução para Produção (Etapa 2)</Heading>
+          <Heading level={2}>3. Governança e Moderação</Heading>
           <Text color="secondary">
-            Termos definitivos de uso e contratos de serviço serão publicados após a integração com
-            infraestrutura de backend autorizada.
+            A administração reserva-se o direito de moderar conteúdos publicados e suspender contas
+            que violem estas diretrizes de convivência e integridade acadêmica.
           </Text>
         </VStack>
       </Card>
@@ -262,22 +272,23 @@ export function PrivacyPage() {
   return (
     <VStack gap={4}>
       <PageHeader
-        title="Política de Privacidade (Demonstração)"
-        subtitle="Transparência sobre dados locais durante a Etapa 1."
+        title="Política de Privacidade"
+        subtitle="Transparência sobre coleta, segurança e tratamento dos seus dados pessoais."
         breadcrumbs={[{ label: 'Início', href: '/' }, { label: 'Privacidade' }]}
       />
       <Card padding={5}>
         <VStack gap={3}>
-          <Heading level={2}>1. Ausência de Coleta em Backend</Heading>
+          <Heading level={2}>1. Dados Coletados</Heading>
           <Text>
-            Na Etapa 1, o Cortex não transmite dados pessoais, senhas ou arquivos para servidores
-            externos nem utiliza banco de dados remoto.
+            Coletamos apenas as informações essenciais para funcionamento acadêmico: nome, endereço
+            de e-mail, perfil de acesso, matrículas realizadas, progresso em aulas e conquistas
+            desbloqueadas.
           </Text>
-          <Heading level={2}>2. Uso Temporário de Armazenamento Local</Heading>
+          <Heading level={2}>2. Segurança e Controle de Acesso</Heading>
           <Text color="secondary">
-            O navegador armazena apenas o estado simulado da demonstração na chave isolada
-            cortex_demo_state_v1 para permitir testar fluxos entre telas. Você pode apagar esse
-            estado a qualquer momento clicando em "Restaurar Seed".
+            As senhas são armazenadas de forma criptografada pelo serviço de autenticação Supabase
+            Auth e os dados acadêmicos são isolados por políticas de segurança em nível de linha
+            (Row Level Security) no banco PostgreSQL.
           </Text>
         </VStack>
       </Card>
@@ -290,7 +301,7 @@ export function NotFoundPage() {
     <EmptyState
       icon={<Icon icon="error" size="lg" color="warning" />}
       title="404 — Página não encontrada"
-      description="O endereço acessado não existe ou foi movido nesta demonstração."
+      description="O endereço acessado não existe ou foi movido."
       actions={
         <HStack gap={2}>
           <Button variant="primary" label="Ir para o Início" href="/" />

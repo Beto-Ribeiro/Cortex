@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { FileInput } from '@astryxdesign/core/FileInput';
 import { HStack } from '@astryxdesign/core/HStack';
@@ -7,36 +6,38 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { formatFileSize } from '@/lib/formatters';
 import { services } from '@/services/service-registry';
 import type { CourseMaterial } from '@/types/domain.types';
 
-export interface SimulatedFileUploaderProps {
+export interface MaterialFileUploaderProps {
   lessonId: string;
   materials: CourseMaterial[];
   onMaterialAdded: (material: CourseMaterial) => void;
   onMaterialRemoved: (materialId: string) => void;
 }
 
-export function SimulatedFileUploader({
+export function MaterialFileUploader({
   lessonId,
   materials,
   onMaterialAdded,
   onMaterialRemoved,
-}: SimulatedFileUploaderProps) {
+}: MaterialFileUploaderProps) {
+  const showToast = useToast();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [customTitle, setCustomTitle] = useState('');
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [previewInfo, setPreviewInfo] = useState<string | null>(null);
+  const [statusInfo, setStatusInfo] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
 
   function handleFileChange(files: File | File[] | null) {
     const file = Array.isArray(files) ? files[0] ?? null : files;
     setSelectedFile(file);
     setErrorMsg(null);
-    setPreviewInfo(null);
+    setStatusInfo(null);
 
     if (!file) return;
 
@@ -52,33 +53,25 @@ export function SimulatedFileUploader({
     }
 
     setCustomTitle(file.name.replace(/\.[^/.]+$/, ''));
-    setPreviewInfo(
-      `Selecionado localmente: ${file.name} (${formatFileSize(file.size)}) — pronto para simulação.`,
-    );
+    setStatusInfo(`Arquivo pronto para envio: ${file.name} (${formatFileSize(file.size)})`);
   }
 
-  async function handleSimulateUpload() {
+  async function handleUpload() {
     if (!selectedFile) {
-      setErrorMsg('Escolha um arquivo antes de simular o anexo.');
+      setErrorMsg('Selecione um arquivo antes de enviar.');
       return;
     }
 
     setErrorMsg(null);
     setIsUploading(true);
-    setUploadPercent(0);
+    setUploadPercent(10);
 
     try {
-      const previewUrl =
-        selectedFile.type.startsWith('image/') && typeof URL.createObjectURL === 'function'
-          ? URL.createObjectURL(selectedFile)
-          : undefined;
-
-      const asset = await services.files.simulateUpload(
+      const asset = await services.files.uploadMaterialFile(
         {
           name: selectedFile.name,
           size: selectedFile.size,
           type: selectedFile.type,
-          previewObjectUrl: previewUrl,
           file: selectedFile,
         },
         (pct) => setUploadPercent(pct),
@@ -92,9 +85,10 @@ export function SimulatedFileUploader({
       onMaterialAdded(attached);
       setSelectedFile(null);
       setCustomTitle('');
-      setPreviewInfo('Material anexado localmente no modo demonstração (nenhum arquivo foi enviado ao servidor).');
+      setStatusInfo('Material enviado e vinculado à aula com sucesso.');
+      showToast({ body: 'Material enviado para o Supabase Storage.', type: 'info' });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erro na validação do arquivo.');
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao enviar arquivo.');
     } finally {
       setIsUploading(false);
       setUploadPercent(null);
@@ -102,31 +96,33 @@ export function SimulatedFileUploader({
   }
 
   async function handleRemove(materialId: string) {
-    await services.files.removeMaterial(materialId);
-    onMaterialRemoved(materialId);
+    try {
+      await services.files.removeMaterial(materialId);
+      onMaterialRemoved(materialId);
+      showToast({ body: 'Material removido da aula.', type: 'info' });
+    } catch (err) {
+      showToast({
+        body: err instanceof Error ? err.message : 'Erro ao remover material.',
+        type: 'error',
+      });
+    }
   }
 
   return (
     <VStack gap={3}>
-      <Banner
-        status="info"
-        title="Upload Simulado (Etapa 1)"
-        description="Validação e preview executados apenas no navegador. O envio real ao Supabase Storage está planejado para a Etapa 2."
-      />
-
       <FileInput
         label="Selecionar material complementar"
-        description="Formatos aceitos: .pdf, .md, .txt, .zip, .pptx, .png, .jpg (máx. 25 MB)"
-        accept=".pdf,.md,.txt,.zip,.pptx,.png,.jpg,.jpeg"
+        description="Formatos aceitos: .pdf, .md, .txt, .zip, .pptx, .docx, .xlsx, .csv, .png, .jpg, .webp, .mp4 (máx. 25 MB)"
+        accept=".pdf,.md,.txt,.zip,.pptx,.docx,.xlsx,.csv,.png,.jpg,.jpeg,.webp,.mp4"
         mode="dropzone"
         value={selectedFile}
         onChange={handleFileChange}
         status={errorMsg ? { type: 'error', message: errorMsg } : undefined}
       />
 
-      {previewInfo && !errorMsg && (
+      {statusInfo && !errorMsg && (
         <Text size="sm" color="secondary">
-          {previewInfo}
+          {statusInfo}
         </Text>
       )}
 
@@ -141,36 +137,42 @@ export function SimulatedFileUploader({
           />
           <Button
             variant="primary"
-            label="Simular Anexo na Aula"
+            label="Enviar e Anexar à Aula"
             isLoading={isUploading}
             isDisabled={isUploading}
-            onClick={() => void handleSimulateUpload()}
+            onClick={() => void handleUpload()}
           />
         </HStack>
       )}
 
       {uploadPercent !== null && (
-        <ProgressBar
-          label="Progresso simulado do upload"
-          value={uploadPercent}
-          hasValueLabel
-        />
+        <ProgressBar label="Enviando arquivo..." value={uploadPercent} hasValueLabel />
       )}
 
       {materials.length > 0 && (
-        <List>
+        <List hasDividers>
           {materials.map((mat) => (
             <ListItem
               key={mat.id}
               label={mat.title}
-              description={`${mat.filename} • ${formatFileSize(mat.sizeBytes)} • Simulado`}
+              description={`${mat.filename} • ${formatFileSize(mat.sizeBytes)}`}
               endContent={
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  label="Remover"
-                  onClick={() => void handleRemove(mat.id)}
-                />
+                <HStack gap={1}>
+                  {mat.downloadUrl && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      label="Abrir"
+                      onClick={() => window.open(mat.downloadUrl, '_blank', 'noopener,noreferrer')}
+                    />
+                  )}
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    label="Remover"
+                    onClick={() => void handleRemove(mat.id)}
+                  />
+                </HStack>
               }
             />
           ))}

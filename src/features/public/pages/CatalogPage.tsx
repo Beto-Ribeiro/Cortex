@@ -11,7 +11,6 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import { DataStateWrapper } from '@/components/common/DataStateWrapper';
 import { PageHeader } from '@/components/common/PageHeader';
-import { useAuth } from '@/features/auth/context/AuthContext';
 import { CourseCard } from '@/features/courses/components/CourseCard';
 import { services } from '@/services/service-registry';
 import type { CourseLevel } from '@/types/domain.types';
@@ -20,7 +19,6 @@ import type { CategoryListItem, CourseSummary } from '@/types/dto.types';
 const PAGE_SIZE = 6;
 
 export function CatalogPage() {
-  const { demoVersion } = useAuth();
   const [courses, setCourses] = useState<CourseSummary[]>([]);
   const [categories, setCategories] = useState<CategoryListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -57,7 +55,7 @@ export function CatalogPage() {
 
   useEffect(() => {
     void loadCatalog();
-  }, [loadCatalog, demoVersion]);
+  }, [loadCatalog]);
 
   const totalPages = Math.max(1, Math.ceil(courses.length / PAGE_SIZE));
   const paginatedCourses = useMemo(() => {
@@ -77,7 +75,7 @@ export function CatalogPage() {
     <VStack gap={5}>
       <PageHeader
         title="Catálogo de Cursos"
-        subtitle="Explore todos os cursos publicados no modo de demonstração. Cursos criados ou publicados pelo Professor aparecem aqui instantaneamente."
+        subtitle="Explore todas as formações publicadas na plataforma Cortex e filtre por categoria, nível ou carga horária."
         breadcrumbs={[{ label: 'Início', href: '/' }, { label: 'Catálogo' }]}
       />
 
@@ -133,7 +131,12 @@ export function CatalogPage() {
                 {courses.length} curso(s) encontrado(s)
               </Text>
               {(search || categoryId !== 'all' || level !== 'all') && (
-                <Button size="sm" variant="ghost" label="Limpar filtros" onClick={handleResetFilters} />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  label="Limpar filtros"
+                  onClick={handleResetFilters}
+                />
               )}
             </HStack>
           </HStack>
@@ -144,10 +147,20 @@ export function CatalogPage() {
         isLoading={isLoading}
         error={error}
         isEmpty={courses.length === 0}
-        emptyTitle="Nenhum curso corresponde aos filtros"
-        emptyDescription="Tente remover alguns filtros ou buscar por outro termo."
+        emptyTitle={
+          search || categoryId !== 'all' || level !== 'all'
+            ? 'Nenhum curso corresponde aos filtros'
+            : 'Nenhum curso publicado disponível'
+        }
+        emptyDescription={
+          search || categoryId !== 'all' || level !== 'all'
+            ? 'Tente remover alguns filtros ou buscar por outro termo.'
+            : 'Assim que os professores publicarem novos cursos, eles aparecerão neste catálogo.'
+        }
         emptyAction={
-          <Button variant="primary" label="Limpar filtros" onClick={handleResetFilters} />
+          search || categoryId !== 'all' || level !== 'all' ? (
+            <Button variant="primary" label="Limpar filtros" onClick={handleResetFilters} />
+          ) : undefined
         }
         onRetry={() => void loadCatalog()}
       >
@@ -160,11 +173,7 @@ export function CatalogPage() {
 
           {totalPages > 1 && (
             <HStack hAlign="center">
-              <Pagination
-                page={page}
-                totalPages={totalPages}
-                onChange={setPage}
-              />
+              <Pagination page={page} totalPages={totalPages} onChange={setPage} />
             </HStack>
           )}
         </VStack>

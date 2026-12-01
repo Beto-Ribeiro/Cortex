@@ -8,7 +8,7 @@ import { Section } from '@astryxdesign/core/Section';
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { TopNav, TopNavItem } from '@astryxdesign/core/TopNav';
 import { CortexLogo } from '@/components/common/CortexLogo';
-import { DemoEnvironmentBanner } from '@/components/common/DemoEnvironmentBanner';
+import { PlatformMaintenanceBanner } from '@/components/common/PlatformMaintenanceBanner';
 import { RoleGuard } from '@/components/guards/RoleGuard';
 import { useAuth } from '@/features/auth/context/AuthContext';
 
@@ -22,7 +22,7 @@ export function StudentLayout() {
         height="fill"
         variant="elevated"
         contentPadding={4}
-        banner={<DemoEnvironmentBanner />}
+        banner={<PlatformMaintenanceBanner />}
         topNav={
           <TopNav
             label="Navegação do aluno"
@@ -51,13 +51,18 @@ export function StudentLayout() {
             header={
               <SideNavHeading
                 heading="Área do Aluno"
-                subheading={currentUser?.email ?? 'aluno@demo.local'}
+                subheading={currentUser?.email ?? ''}
                 headingHref="/aluno"
               />
             }
           >
             <SideNavSection title="Aprendizagem">
-              <SideNavItem label="Dashboard" href="/aluno" icon="info" isSelected={pathname === '/aluno'} />
+              <SideNavItem
+                label="Dashboard"
+                href="/aluno"
+                icon="info"
+                isSelected={pathname === '/aluno'}
+              />
               <SideNavItem
                 label="Meus Cursos"
                 href="/aluno/cursos"
@@ -97,7 +102,7 @@ export function StudentLayout() {
                 isSelected={pathname === '/aluno/badges'}
               />
             </SideNavSection>
-            <SideNavSection title="Conta Demo">
+            <SideNavSection title="Minha Conta">
               <SideNavItem
                 label="Meu Perfil"
                 href="/aluno/perfil"

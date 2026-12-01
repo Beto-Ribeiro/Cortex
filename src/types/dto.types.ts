@@ -1,4 +1,5 @@
 import type {
+  AuthSession,
   Badge,
   BadgeCriteriaType,
   Category,
@@ -24,6 +25,7 @@ export interface UserFilterInput {
 export interface CreateUserInput {
   name: string;
   email: string;
+  password: string;
   role: UserRole;
   title?: string;
   bio?: string;
@@ -40,7 +42,13 @@ export interface UpdateUserProfileInput {
 export interface RegisterUserInput {
   name: string;
   email: string;
+  password: string;
   role: 'student' | 'teacher';
+}
+
+export interface RegisterUserResult {
+  session: AuthSession | null;
+  requiresEmailConfirmation: boolean;
 }
 
 export interface PublicTeacherProfile {
@@ -230,7 +238,6 @@ export interface FileMetadataInput {
   name: string;
   size: number;
   type: string;
-  previewObjectUrl?: string;
   file?: File;
 }
 

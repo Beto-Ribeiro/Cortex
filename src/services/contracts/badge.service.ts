@@ -1,11 +1,6 @@
 import type { Badge, UserBadge } from '@/types/domain.types';
 import type { StudentBadgeStatus, UpsertBadgeInput } from '@/types/dto.types';
 
-/**
- * Contrato de badges e conquistas.
- * Etapa 1: implementado por MockBadgeService.
- * PLANEJADO PARA A ETAPA 2: sera implementado por SupabaseBadgeService (concessao server-side).
- */
 export interface BadgeService {
   listAllBadges(): Promise<Badge[]>;
   listStudentBadges(studentId: string): Promise<StudentBadgeStatus[]>;

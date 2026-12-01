@@ -1,4 +1,4 @@
-import { Outlet } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { Button } from '@astryxdesign/core/Button';
 import { Center } from '@astryxdesign/core/Center';
@@ -7,14 +7,19 @@ import { Link } from '@astryxdesign/core/Link';
 import { Section } from '@astryxdesign/core/Section';
 import { TopNav } from '@astryxdesign/core/TopNav';
 import { CortexLogo } from '@/components/common/CortexLogo';
-import { DemoEnvironmentBanner } from '@/components/common/DemoEnvironmentBanner';
+import { PlatformMaintenanceBanner } from '@/components/common/PlatformMaintenanceBanner';
+import { useAuth } from '@/features/auth/context/AuthContext';
 
 export function AuthLayout() {
+  const { pathname } = useLocation();
+  const { platformSettings } = useAuth();
+  const allowRegistration = platformSettings?.allowSelfRegistration ?? true;
+
   return (
     <AppShell
       height="auto"
       variant="wash"
-      banner={<DemoEnvironmentBanner />}
+      banner={<PlatformMaintenanceBanner />}
       topNav={
         <TopNav
           label="Navegação de autenticação"
@@ -26,7 +31,12 @@ export function AuthLayout() {
           endContent={
             <HStack gap={2}>
               <Button size="sm" variant="ghost" label="Voltar ao Catálogo" href="/catalogo" />
-              <Button size="sm" variant="secondary" label="Perfis Demo" href="/demo" />
+              {pathname !== '/login' && (
+                <Button size="sm" variant="secondary" label="Entrar" href="/login" />
+              )}
+              {pathname !== '/cadastro' && allowRegistration && (
+                <Button size="sm" variant="primary" label="Criar Conta" href="/cadastro" />
+              )}
             </HStack>
           }
         />
@@ -34,7 +44,7 @@ export function AuthLayout() {
     >
       <Section variant="transparent" paddingBlock={6} paddingInline={4}>
         <Center>
-          <Section variant="transparent" padding={0} maxWidth={680} width="100%">
+          <Section variant="transparent" padding={0} maxWidth={560} width="100%">
             <Outlet />
           </Section>
         </Center>

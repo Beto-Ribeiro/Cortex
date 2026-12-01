@@ -1,6 +1,5 @@
 import { getSupabaseClient } from '@/lib/supabase';
 import type { ProgressService } from '@/services/contracts/progress.service';
-import { MockProgressService } from '@/services/mock/mock-progress.service';
 import type { CourseStatus } from '@/types/domain.types';
 import type {
   AdminPlatformMetrics,
@@ -9,22 +8,25 @@ import type {
   StudentOverallProgress,
   TeacherDashboardMetrics,
 } from '@/types/dto.types';
+import { recordAuditLog } from './audit-logger';
 import { SupabaseBadgeService } from './supabase-badge.service';
-import {
-  isSchemaMissingError,
-  markSchemaMissingNotice,
-  resolveFallbackUserId,
-} from './supabase-fallback';
 
 export class SupabaseProgressService implements ProgressService {
-  private fallback = new MockProgressService();
   private badgeService = new SupabaseBadgeService();
 
   async getCourseProgress(studentId: string, courseId: string): Promise<CourseProgressSummary> {
     const supabase = getSupabaseClient();
     const [{ data: mods, error }, { data: lessons }, { data: progressRows }] = await Promise.all([
-      supabase.from('modules').select('id, sort_order').eq('course_id', courseId).order('sort_order'),
-      supabase.from('lessons').select('id, module_id, sort_order').eq('course_id', courseId).order('sort_order'),
+      supabase
+        .from('modules')
+        .select('id, sort_order')
+        .eq('course_id', courseId)
+        .order('sort_order'),
+      supabase
+        .from('lessons')
+        .select('id, module_id, sort_order')
+        .eq('course_id', courseId)
+        .order('sort_order'),
       supabase
         .from('lesson_progress')
         .select('lesson_id, is_completed')
@@ -34,11 +36,7 @@ export class SupabaseProgressService implements ProgressService {
     ]);
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.getCourseProgress(await resolveFallbackUserId(studentId), courseId);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao consultar progresso no curso: ${error.message}`);
     }
 
     const orderedLessons = ((mods ?? []) as Array<{ id: string }>).flatMap((m) =>
@@ -49,7 +47,9 @@ export class SupabaseProgressService implements ProgressService {
     const completedSet = new Set(
       ((progressRows ?? []) as Array<{ lesson_id: string }>).map((r) => r.lesson_id),
     );
-    const completedLessonIds = orderedLessons.filter((l) => completedSet.has(l.id)).map((l) => l.id);
+    const completedLessonIds = orderedLessons
+      .filter((l) => completedSet.has(l.id))
+      .map((l) => l.id);
     const totalLessons = orderedLessons.length;
     const completedLessons = completedLessonIds.length;
     const percentage = totalLessons === 0 ? 0 : Math.round((completedLessons / totalLessons) * 100);
@@ -70,29 +70,28 @@ export class SupabaseProgressService implements ProgressService {
 
   async getStudentOverallProgress(studentId: string): Promise<StudentOverallProgress> {
     const supabase = getSupabaseClient();
-    const [{ data: enrs, error }, { data: lpRows }, { data: lessons }, { data: badges }, { data: userBadges }] =
-      await Promise.all([
-        supabase
-          .from('enrollments')
-          .select('course_id, status')
-          .eq('student_id', studentId)
-          .neq('status', 'cancelled'),
-        supabase
-          .from('lesson_progress')
-          .select('lesson_id')
-          .eq('student_id', studentId)
-          .eq('is_completed', true),
-        supabase.from('lessons').select('id, duration_minutes'),
-        supabase.from('badges').select('id'),
-        supabase.from('user_badges').select('id').eq('user_id', studentId),
-      ]);
+    const [
+      { data: enrs, error },
+      { data: lpRows },
+      { data: badges },
+      { data: userBadges },
+    ] = await Promise.all([
+      supabase
+        .from('enrollments')
+        .select('course_id, status')
+        .eq('student_id', studentId)
+        .neq('status', 'cancelled'),
+      supabase
+        .from('lesson_progress')
+        .select('lesson_id')
+        .eq('student_id', studentId)
+        .eq('is_completed', true),
+      supabase.from('badges').select('id'),
+      supabase.from('user_badges').select('id').eq('user_id', studentId),
+    ]);
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.getStudentOverallProgress(await resolveFallbackUserId(studentId));
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao carregar resumo de estudos: ${error.message}`);
     }
 
     const activeEnrollments = (enrs ?? []) as Array<{ course_id: string; status: string }>;
@@ -100,12 +99,20 @@ export class SupabaseProgressService implements ProgressService {
       activeEnrollments.map((e) => this.getCourseProgress(studentId, e.course_id)),
     );
 
-    const completedSet = new Set(
-      ((lpRows ?? []) as Array<{ lesson_id: string }>).map((r) => r.lesson_id),
-    );
-    const totalMinutes = ((lessons ?? []) as Array<{ id: string; duration_minutes: number }>)
-      .filter((l) => completedSet.has(l.id))
-      .reduce((acc, l) => acc + l.duration_minutes, 0);
+    const completedIds = ((lpRows ?? []) as Array<{ lesson_id: string }>).map((r) => r.lesson_id);
+    let totalMinutes = 0;
+
+    if (completedIds.length > 0) {
+      const { data: lessons } = await supabase
+        .from('lessons')
+        .select('id, duration_minutes')
+        .in('id', completedIds);
+
+      totalMinutes = ((lessons ?? []) as Array<{ duration_minutes: number }>).reduce(
+        (acc, l) => acc + l.duration_minutes,
+        0,
+      );
+    }
 
     const averageProgressPercent =
       summaries.length === 0
@@ -115,7 +122,7 @@ export class SupabaseProgressService implements ProgressService {
     return {
       activeCoursesCount: activeEnrollments.length,
       completedCoursesCount: summaries.filter((s) => s.isCompleted).length,
-      totalLessonsCompleted: completedSet.size,
+      totalLessonsCompleted: completedIds.length,
       estimatedHoursStudied: Number((totalMinutes / 60).toFixed(1)),
       unlockedBadgesCount: (userBadges ?? []).length,
       totalBadgesCount: (badges ?? []).length,
@@ -134,7 +141,7 @@ export class SupabaseProgressService implements ProgressService {
 
     const { error } = await supabase.from('lesson_progress').upsert(
       {
-        id: `lp-${studentId.slice(0, 6)}-${lessonId}`,
+        id: `lp-${studentId.slice(0, 8)}-${lessonId}`,
         student_id: studentId,
         course_id: courseId,
         lesson_id: lessonId,
@@ -146,16 +153,7 @@ export class SupabaseProgressService implements ProgressService {
     );
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.toggleLessonCompletion(
-          await resolveFallbackUserId(studentId),
-          courseId,
-          lessonId,
-          isCompleted,
-        );
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao atualizar conclusão da aula: ${error.message}`);
     }
 
     const progress = await this.getCourseProgress(studentId, courseId);
@@ -172,6 +170,17 @@ export class SupabaseProgressService implements ProgressService {
       .eq('student_id', studentId)
       .eq('course_id', courseId);
 
+    const courseJustCompleted = progress.isCompleted && isCompleted;
+
+    if (courseJustCompleted) {
+      await recordAuditLog({
+        action: 'COURSE_COMPLETED',
+        targetType: 'enrollment',
+        targetId: courseId,
+        details: `Curso ${courseId} concluído integralmente pelo aluno ${studentId}.`,
+      });
+    }
+
     const newlyUnlockedBadges = isCompleted
       ? await this.badgeService.evaluateAndUnlockBadges(studentId, { courseId, lessonId })
       : [];
@@ -179,7 +188,7 @@ export class SupabaseProgressService implements ProgressService {
     return {
       progress,
       newlyUnlockedBadges,
-      courseJustCompleted: progress.isCompleted && isCompleted,
+      courseJustCompleted,
     };
   }
 
@@ -189,7 +198,7 @@ export class SupabaseProgressService implements ProgressService {
     lessonId: string,
   ): Promise<void> {
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    await supabase
       .from('enrollments')
       .update({
         last_accessed_lesson_id: lessonId,
@@ -197,15 +206,6 @@ export class SupabaseProgressService implements ProgressService {
       })
       .eq('student_id', studentId)
       .eq('course_id', courseId);
-
-    if (error && isSchemaMissingError(error)) {
-      markSchemaMissingNotice(error);
-      await this.fallback.recordLastAccessedLesson(
-        await resolveFallbackUserId(studentId),
-        courseId,
-        lessonId,
-      );
-    }
   }
 
   async getTeacherMetrics(teacherId: string): Promise<TeacherDashboardMetrics> {
@@ -216,14 +216,14 @@ export class SupabaseProgressService implements ProgressService {
       .eq('teacher_id', teacherId);
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.getTeacherMetrics(await resolveFallbackUserId(teacherId));
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao carregar métricas do professor: ${error.message}`);
     }
 
-    const courseRows = (courses ?? []) as Array<{ id: string; title: string; status: CourseStatus }>;
+    const courseRows = (courses ?? []) as Array<{
+      id: string;
+      title: string;
+      status: CourseStatus;
+    }>;
     const courseIds = courseRows.map((c) => c.id);
     if (courseIds.length === 0) {
       return {
@@ -277,7 +277,9 @@ export class SupabaseProgressService implements ProgressService {
     const averageCompletionRate =
       courseStats.length === 0
         ? 0
-        : Math.round(courseStats.reduce((a, b) => a + b.completionRate, 0) / courseStats.length);
+        : Math.round(
+            courseStats.reduce((a, b) => a + b.completionRate, 0) / courseStats.length,
+          );
 
     return {
       totalCourses: courseRows.length,
@@ -302,11 +304,7 @@ export class SupabaseProgressService implements ProgressService {
       ]);
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.getAdminPlatformMetrics();
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao carregar métricas administrativas: ${error.message}`);
     }
 
     const pRows = (profiles ?? []) as Array<{ role: string }>;

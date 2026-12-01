@@ -11,14 +11,12 @@ import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { DataStateWrapper } from '@/components/common/DataStateWrapper';
 import { PageHeader } from '@/components/common/PageHeader';
-import { useAuth } from '@/features/auth/context/AuthContext';
 import { CourseCard } from '@/features/courses/components/CourseCard';
 import { services } from '@/services/service-registry';
 import type { PublicTeacherProfile } from '@/types/dto.types';
 
 export function TeacherPublicProfilePage() {
   const { id } = useParams<{ id: string }>();
-  const { demoVersion } = useAuth();
   const [profile, setProfile] = useState<PublicTeacherProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +37,7 @@ export function TeacherPublicProfilePage() {
 
   useEffect(() => {
     void loadTeacher();
-  }, [loadTeacher, demoVersion]);
+  }, [loadTeacher]);
 
   return (
     <VStack gap={5}>
@@ -58,7 +56,7 @@ export function TeacherPublicProfilePage() {
         error={error}
         isEmpty={!profile}
         emptyTitle="Professor não encontrado"
-        emptyDescription="O perfil docente solicitado não existe na base de demonstração."
+        emptyDescription="O perfil docente solicitado não foi localizado."
         emptyAction={<Button variant="primary" label="Voltar ao Catálogo" href="/catalogo" />}
         onRetry={() => void loadTeacher()}
       >
@@ -69,7 +67,7 @@ export function TeacherPublicProfilePage() {
                 <Avatar name={profile.teacher.name} size="xl" />
                 <VStack gap={2} maxWidth={700}>
                   <HStack gap={2} wrap="wrap">
-                    <Badge label="Professor Cortex (Demo)" variant="purple" />
+                    <Badge label="Professor Cortex" variant="purple" />
                     {profile.teacher.specialty && (
                       <Badge label={profile.teacher.specialty} variant="info" />
                     )}
@@ -81,7 +79,7 @@ export function TeacherPublicProfilePage() {
                       {profile.totalPublishedCourses} curso(s) publicado(s)
                     </Text>
                     <Text size="sm" weight="medium">
-                      {profile.totalStudents} aluno(s) impactado(s)
+                      {profile.totalStudents} matrícula(s) ativa(s)
                     </Text>
                   </HStack>
                 </VStack>

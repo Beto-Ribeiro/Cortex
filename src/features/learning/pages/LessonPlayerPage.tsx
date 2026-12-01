@@ -26,9 +26,61 @@ import { services } from '@/services/service-registry';
 import type { Badge, Lesson } from '@/types/domain.types';
 import type { CourseDetail, CourseProgressSummary } from '@/types/dto.types';
 
+type ResolvedVideoSource =
+  | { kind: 'iframe'; embedUrl: string }
+  | { kind: 'video'; src: string }
+  | { kind: 'empty' };
+
+function resolveVideoSource(rawUrl?: string): ResolvedVideoSource {
+  const url = (rawUrl ?? '').trim();
+  if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
+    return { kind: 'empty' };
+  }
+
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+
+    if (host.includes('youtube.com')) {
+      if (parsed.pathname.startsWith('/embed/')) {
+        return { kind: 'iframe', embedUrl: url };
+      }
+      const v = parsed.searchParams.get('v');
+      if (v) {
+        return { kind: 'iframe', embedUrl: `https://www.youtube.com/embed/${v}` };
+      }
+    }
+
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.replace(/^\//, '').split('/')[0];
+      if (id) {
+        return { kind: 'iframe', embedUrl: `https://www.youtube.com/embed/${id}` };
+      }
+    }
+
+    if (host.includes('vimeo.com')) {
+      if (host.includes('player.vimeo.com')) {
+        return { kind: 'iframe', embedUrl: url };
+      }
+      const id = parsed.pathname.replace(/^\//, '').split('/')[0];
+      if (id && /^\d+$/.test(id)) {
+        return { kind: 'iframe', embedUrl: `https://player.vimeo.com/video/${id}` };
+      }
+    }
+
+    if (/\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(parsed.pathname) || host.includes('supabase.co')) {
+      return { kind: 'video', src: url };
+    }
+
+    return { kind: 'iframe', embedUrl: url };
+  } catch {
+    return { kind: 'empty' };
+  }
+}
+
 export function LessonPlayerPage() {
   const { courseId, lessonId } = useParams<{ courseId: string; lessonId: string }>();
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const navigate = useNavigate();
   const showToast = useToast();
 
@@ -62,7 +114,7 @@ export function LessonPlayerPage() {
 
   useEffect(() => {
     void loadPlayer();
-  }, [loadPlayer, demoVersion]);
+  }, [loadPlayer]);
 
   const orderedLessons = useMemo<Lesson[]>(() => {
     if (!course) return [];
@@ -118,17 +170,19 @@ export function LessonPlayerPage() {
     }
   }
 
-  async function handleSimulatedDownload(materialId: string) {
+  async function handleDownloadMaterial(materialId: string) {
     try {
-      const res = await services.files.simulateDownload(materialId);
-      showToast({ body: res.notice, type: 'info' });
+      const res = await services.files.getMaterialDownloadUrl(materialId);
+      window.open(res.url, '_blank', 'noopener,noreferrer');
     } catch (err) {
       showToast({
-        body: err instanceof Error ? err.message : 'Erro no download simulado.',
+        body: err instanceof Error ? err.message : 'Erro ao baixar material.',
         type: 'error',
       });
     }
   }
+
+  const videoSource = resolveVideoSource(currentLesson?.videoUrl);
 
   return (
     <VStack gap={4}>
@@ -147,7 +201,7 @@ export function LessonPlayerPage() {
         error={error}
         isEmpty={!course || !currentLesson}
         emptyTitle="Aula não encontrada"
-        emptyDescription="Esta aula pode ter sido removida ou o curso não possui conteúdo."
+        emptyDescription="Esta aula pode ter sido removida ou o curso ainda não possui aulas cadastradas."
         emptyAction={<Button variant="primary" label="Voltar aos Meus Cursos" href="/aluno/cursos" />}
         onRetry={() => void loadPlayer()}
       >
@@ -193,7 +247,7 @@ export function LessonPlayerPage() {
                         title="Conteúdo temporariamente indisponível"
                         description={
                           currentLesson.unavailableReason ??
-                          'Esta mídia está em manutenção na demonstração. Você pode avançar para as próximas aulas normalmente.'
+                          'Esta aula encontra-se em atualização pelo professor. Você pode avançar para as próximas aulas normalmente.'
                         }
                         actions={
                           nextLesson ? (
@@ -209,20 +263,38 @@ export function LessonPlayerPage() {
                       />
                     ) : (
                       <VStack gap={4}>
-                        {/* Bloco de Video */}
+                        {/* Bloco de Video Real */}
                         {(currentLesson.contentType === 'video' ||
                           currentLesson.contentType === 'mixed') && (
                           <AspectRatio ratio={16 / 9}>
-                            <Section variant="muted" padding={5} height="100%" width="100%">
-                              <VStack gap={2} hAlign="center" vAlign="center" height="100%">
-                                <Icon icon="info" size="lg" color="accent" />
-                                <Heading level={3}>Player de Vídeo Simulado (Cortex Stream)</Heading>
-                                <Text size="sm" color="secondary">
-                                  Fonte demonstrativa: {currentLesson.videoUrl ?? 'demo://stream'}
-                                </Text>
-                                <AstryxBadge label="1080p • Reprodução Simulada" variant="info" />
-                              </VStack>
-                            </Section>
+                            {videoSource.kind === 'iframe' ? (
+                              <iframe
+                                src={videoSource.embedUrl}
+                                title={currentLesson.title}
+                                width="100%"
+                                height="100%"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                              />
+                            ) : videoSource.kind === 'video' ? (
+                              <video
+                                src={videoSource.src}
+                                controls
+                                preload="metadata"
+                                width="100%"
+                                height="100%"
+                              />
+                            ) : (
+                              <Section variant="muted" padding={5} height="100%" width="100%">
+                                <VStack gap={2} hAlign="center" vAlign="center" height="100%">
+                                  <Icon icon="info" size="lg" color="secondary" />
+                                  <Heading level={3}>Vídeo ainda não vinculado</Heading>
+                                  <Text size="sm" color="secondary">
+                                    O professor ainda não informou a URL de transmissão desta aula.
+                                  </Text>
+                                </VStack>
+                              </Section>
+                            )}
                           </AspectRatio>
                         )}
 
@@ -240,7 +312,7 @@ export function LessonPlayerPage() {
                             <Heading level={3}>Materiais desta Aula</Heading>
                             {currentLesson.materials.length === 0 ? (
                               <Text size="sm" color="secondary">
-                                Nenhum arquivo anexado a esta aula ainda.
+                                Nenhum arquivo anexado a esta aula até o momento.
                               </Text>
                             ) : (
                               <List>
@@ -253,8 +325,8 @@ export function LessonPlayerPage() {
                                       <Button
                                         size="sm"
                                         variant="secondary"
-                                        label="Baixar (Simulado)"
-                                        onClick={() => void handleSimulatedDownload(mat.id)}
+                                        label="Baixar Material"
+                                        onClick={() => void handleDownloadMaterial(mat.id)}
                                       />
                                     }
                                   />
@@ -333,7 +405,9 @@ export function LessonPlayerPage() {
                               startContent={
                                 <Icon
                                   icon={done ? 'success' : les.isUnavailable ? 'warning' : 'info'}
-                                  color={done ? 'success' : les.isUnavailable ? 'warning' : 'secondary'}
+                                  color={
+                                    done ? 'success' : les.isUnavailable ? 'warning' : 'secondary'
+                                  }
                                 />
                               }
                               onClick={() =>
@@ -362,7 +436,7 @@ export function LessonPlayerPage() {
       >
         <DialogHeader
           title="Nova Conquista Desbloqueada!"
-          subtitle="Parabéns pelo avanço no modo de demonstração."
+          subtitle="Parabéns pelo avanço na sua jornada de aprendizado."
           onOpenChange={() => setUnlockedBadgesModal([])}
         />
         <VStack gap={3} paddingBlockStart={3}>

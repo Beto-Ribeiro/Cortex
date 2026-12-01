@@ -1,13 +1,8 @@
 import { getSupabaseClient } from '@/lib/supabase';
 import type { BadgeService } from '@/services/contracts/badge.service';
-import { MockBadgeService } from '@/services/mock/mock-badge.service';
 import type { Badge, BadgeCriteriaType, UserBadge } from '@/types/domain.types';
 import type { StudentBadgeStatus, UpsertBadgeInput } from '@/types/dto.types';
-import {
-  isSchemaMissingError,
-  markSchemaMissingNotice,
-  resolveFallbackUserId,
-} from './supabase-fallback';
+import { recordAuditLog } from './audit-logger';
 
 interface BadgeRow {
   id: string;
@@ -38,17 +33,11 @@ function mapBadge(row: BadgeRow): Badge {
 }
 
 export class SupabaseBadgeService implements BadgeService {
-  private fallback = new MockBadgeService();
-
   async listAllBadges(): Promise<Badge[]> {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.from('badges').select('*').order('created_at');
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.listAllBadges();
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao listar badges: ${error.message}`);
     }
     return ((data ?? []) as BadgeRow[]).map(mapBadge);
   }
@@ -60,6 +49,7 @@ export class SupabaseBadgeService implements BadgeService {
       { data: unlockedRows },
       { data: completedLessons },
       { data: completedEnrollments },
+      { data: courses },
     ] = await Promise.all([
       supabase.from('badges').select('*').order('created_at'),
       supabase.from('user_badges').select('*').eq('user_id', studentId),
@@ -73,18 +63,25 @@ export class SupabaseBadgeService implements BadgeService {
         .select('course_id')
         .eq('student_id', studentId)
         .eq('status', 'completed'),
+      supabase.from('courses').select('id, category_id'),
     ]);
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.listStudentBadges(await resolveFallbackUserId(studentId));
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao carregar conquistas: ${error.message}`);
     }
 
     const completedLessonsCount = (completedLessons ?? []).length;
-    const completedCoursesCount = (completedEnrollments ?? []).length;
+    const completedCourseIds = new Set(
+      ((completedEnrollments ?? []) as Array<{ course_id: string }>).map((e) => e.course_id),
+    );
+    const completedCoursesCount = completedCourseIds.size;
+    const courseCatMap = new Map(
+      ((courses ?? []) as Array<{ id: string; category_id: string }>).map((c) => [
+        c.id,
+        c.category_id,
+      ]),
+    );
+
     const unlockedMap = new Map(
       ((unlockedRows ?? []) as Array<{ badge_id: string; awarded_at: string; reason: string }>).map(
         (u) => [u.badge_id, u],
@@ -102,6 +99,13 @@ export class SupabaseBadgeService implements BadgeService {
           current = Math.min(completedLessonsCount, target);
         } else if (badge.criteriaType === 'courses_count') {
           current = Math.min(completedCoursesCount, target);
+        } else if (badge.criteriaType === 'course_completion' && badge.criteriaCourseId) {
+          current = completedCourseIds.has(badge.criteriaCourseId) ? 1 : 0;
+        } else if (badge.criteriaType === 'category_mastery' && badge.criteriaCategoryId) {
+          const inCategory = Array.from(completedCourseIds).filter(
+            (cid) => courseCatMap.get(cid) === badge.criteriaCategoryId,
+          ).length;
+          current = Math.min(inCategory, target);
         }
       }
 
@@ -123,7 +127,7 @@ export class SupabaseBadgeService implements BadgeService {
 
   async evaluateAndUnlockBadges(
     studentId: string,
-    context: { courseId?: string; lessonId?: string },
+    _context: { courseId?: string; lessonId?: string },
   ): Promise<Badge[]> {
     const supabase = getSupabaseClient();
     const [
@@ -131,6 +135,7 @@ export class SupabaseBadgeService implements BadgeService {
       { data: existingRows },
       { data: completedLessons },
       { data: completedEnrollments },
+      { data: courses },
     ] = await Promise.all([
       supabase.from('badges').select('*'),
       supabase.from('user_badges').select('badge_id').eq('user_id', studentId),
@@ -144,17 +149,11 @@ export class SupabaseBadgeService implements BadgeService {
         .select('course_id')
         .eq('student_id', studentId)
         .eq('status', 'completed'),
+      supabase.from('courses').select('id, category_id'),
     ]);
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.evaluateAndUnlockBadges(
-          await resolveFallbackUserId(studentId),
-          context,
-        );
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao avaliar conquistas: ${error.message}`);
     }
 
     const existingIds = new Set(
@@ -164,9 +163,12 @@ export class SupabaseBadgeService implements BadgeService {
     const completedCourseIds = new Set(
       ((completedEnrollments ?? []) as Array<{ course_id: string }>).map((e) => e.course_id),
     );
-    if (context.courseId) {
-      completedCourseIds.add(context.courseId);
-    }
+    const courseCatMap = new Map(
+      ((courses ?? []) as Array<{ id: string; category_id: string }>).map((c) => [
+        c.id,
+        c.category_id,
+      ]),
+    );
 
     const newlyUnlocked: Badge[] = [];
 
@@ -175,26 +177,42 @@ export class SupabaseBadgeService implements BadgeService {
       if (existingIds.has(badge.id)) continue;
 
       let eligible = false;
+      const target = badge.criteriaTargetCount ?? 1;
+
       if (badge.criteriaType === 'first_lesson') {
-        eligible = completedLessonsCount >= (badge.criteriaTargetCount ?? 1);
+        eligible = completedLessonsCount >= target;
       } else if (badge.criteriaType === 'course_completion') {
         eligible = Boolean(badge.criteriaCourseId && completedCourseIds.has(badge.criteriaCourseId));
       } else if (badge.criteriaType === 'courses_count') {
-        eligible = completedCourseIds.size >= (badge.criteriaTargetCount ?? 1);
+        eligible = completedCourseIds.size >= target;
+      } else if (badge.criteriaType === 'category_mastery' && badge.criteriaCategoryId) {
+        const countInCategory = Array.from(completedCourseIds).filter(
+          (cid) => courseCatMap.get(cid) === badge.criteriaCategoryId,
+        ).length;
+        eligible = countInCategory >= target;
       }
 
       if (eligible) {
-        await supabase.from('user_badges').upsert(
+        const { error: insertErr } = await supabase.from('user_badges').upsert(
           {
-            id: `ub-${studentId.slice(0, 6)}-${badge.id}`,
+            id: `ub-${studentId.slice(0, 8)}-${badge.id}`,
             user_id: studentId,
             badge_id: badge.id,
             awarded_at: new Date().toISOString(),
             reason: badge.description,
           },
-          { onConflict: 'user_id,badge_id' },
+          { onConflict: 'user_id,badge_id', ignoreDuplicates: true },
         );
-        newlyUnlocked.push(badge);
+
+        if (!insertErr) {
+          newlyUnlocked.push(badge);
+          await recordAuditLog({
+            action: 'BADGE_UNLOCKED',
+            targetType: 'badge',
+            targetId: badge.id,
+            details: `Badge "${badge.title}" desbloqueado pelo aluno ${studentId}.`,
+          });
+        }
       }
     }
 
@@ -222,12 +240,15 @@ export class SupabaseBadgeService implements BadgeService {
       .single();
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.upsertBadge(input);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao salvar badge: ${error.message}`);
     }
+
+    await recordAuditLog({
+      action: input.id ? 'BADGE_UPDATED' : 'BADGE_CREATED',
+      targetType: 'badge',
+      targetId: id,
+      details: `Badge "${input.title.trim()}" salvo no catálogo de conquistas.`,
+    });
 
     return mapBadge(data as BadgeRow);
   }
@@ -238,9 +259,9 @@ export class SupabaseBadgeService implements BadgeService {
     reason?: string,
   ): Promise<UserBadge> {
     const supabase = getSupabaseClient();
-    const id = `ub-${studentId.slice(0, 6)}-${badgeId}`;
+    const id = `ub-${studentId.slice(0, 8)}-${badgeId}`;
     const now = new Date().toISOString();
-    const textReason = reason?.trim() || 'Concedido manualmente pelo administrador.';
+    const textReason = reason?.trim() || 'Concedido manualmente pela administração.';
 
     const { error } = await supabase.from('user_badges').upsert(
       {
@@ -250,16 +271,19 @@ export class SupabaseBadgeService implements BadgeService {
         awarded_at: now,
         reason: textReason,
       },
-      { onConflict: 'user_id,badge_id' },
+      { onConflict: 'user_id,badge_id', ignoreDuplicates: true },
     );
 
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.awardBadgeManually(studentId, badgeId, reason);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao conceder badge: ${error.message}`);
     }
+
+    await recordAuditLog({
+      action: 'BADGE_AWARDED_MANUAL',
+      targetType: 'badge',
+      targetId: badgeId,
+      details: `Badge ${badgeId} concedido manualmente ao aluno ${studentId}.`,
+    });
 
     return {
       id,
@@ -274,11 +298,13 @@ export class SupabaseBadgeService implements BadgeService {
     const supabase = getSupabaseClient();
     const { error } = await supabase.from('badges').delete().eq('id', badgeId);
     if (error) {
-      if (isSchemaMissingError(error)) {
-        markSchemaMissingNotice(error);
-        return this.fallback.deleteBadge(badgeId);
-      }
-      throw new Error(error.message);
+      throw new Error(`Erro ao remover badge: ${error.message}`);
     }
+    await recordAuditLog({
+      action: 'BADGE_DELETED',
+      targetType: 'badge',
+      targetId: badgeId,
+      details: `Badge ${badgeId} removido.`,
+    });
   }
 }

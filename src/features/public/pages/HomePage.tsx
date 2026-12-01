@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { ClickableCard } from '@astryxdesign/core/ClickableCard';
@@ -20,7 +19,7 @@ import { services } from '@/services/service-registry';
 import type { CategoryListItem, CourseSummary } from '@/types/dto.types';
 
 export function HomePage() {
-  const { demoVersion } = useAuth();
+  const { currentUser, platformSettings } = useAuth();
   const [courses, setCourses] = useState<CourseSummary[]>([]);
   const [categories, setCategories] = useState<CategoryListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -45,7 +44,11 @@ export function HomePage() {
 
   useEffect(() => {
     void loadData();
-  }, [loadData, demoVersion]);
+  }, [loadData]);
+
+  const totalLessons = courses.reduce((sum, c) => sum + c.lessonsCount, 0);
+  const totalHours = courses.reduce((sum, c) => sum + c.estimatedHours, 0);
+  const allowRegistration = platformSettings?.allowSelfRegistration ?? true;
 
   return (
     <VStack gap={6}>
@@ -53,31 +56,33 @@ export function HomePage() {
       <Section variant="muted" padding={6}>
         <VStack gap={4} maxWidth={760}>
           <HStack gap={2} vAlign="center" wrap="wrap">
-            <Badge label="Etapa 1 • Frontend em Demonstração" variant="info" />
-            <Badge label="Astryx Gothic" variant="purple" />
+            <Badge label="Plataforma Educacional" variant="info" />
+            <Badge label="Trilhas & Certificações" variant="purple" />
           </HStack>
           <CortexLogo size="hero" />
           <Heading level={1}>
-            Sabedoria técnica estruturada em trilhas, módulos e conquistas reais de UX.
+            Sabedoria técnica estruturada em trilhas, módulos práticos e conquistas verificáveis.
           </Heading>
           <Text size="lg" color="secondary">
-            Explore o catálogo público, teste a experiência completa como Aluno, Professor ou
-            Administrador usando dados simulados e valide todos os fluxos antes da Etapa 2.
+            Aprenda engenharia de software, arquitetura, design systems e inteligência artificial
+            com progresso contínuo, materiais de apoio e acompanhamento por aula.
           </Text>
           <HStack gap={2} wrap="wrap">
             <Button variant="primary" size="lg" label="Explorar Catálogo" href="/catalogo" />
-            <Button variant="secondary" size="lg" label="Testar Perfis no Modo Demo" href="/demo" />
-            <Button variant="ghost" size="lg" label="Sobre o Projeto" href="/sobre" />
+            {!currentUser && allowRegistration && (
+              <Button variant="secondary" size="lg" label="Criar Conta Gratuita" href="/cadastro" />
+            )}
+            <Button variant="ghost" size="lg" label="Conhecer a Plataforma" href="/sobre" />
           </HStack>
         </VStack>
       </Section>
 
-      {/* Destaques numericos simulados */}
+      {/* Indicadores reais do catalogo */}
       <Grid columns={{ minWidth: 200 }} gap={4}>
         <StatMetricCard
-          label="Cursos Publicados (Demo)"
+          label="Cursos Publicados"
           value={courses.length}
-          helperText="Com aulas em vídeo, texto, arquivo e misto"
+          helperText="Aulas em vídeo, texto, arquivos e conteúdo misto"
           badgeLabel="Catálogo"
           badgeVariant="info"
         />
@@ -89,27 +94,20 @@ export function HomePage() {
           badgeVariant="neutral"
         />
         <StatMetricCard
-          label="Perfis Simuláveis"
-          value={3}
-          helperText="Aluno, Professor e Administrador"
-          badgeLabel="1-Click"
+          label="Aulas Disponíveis"
+          value={totalLessons}
+          helperText="Currículo estruturado em módulos"
+          badgeLabel="Conteúdo"
           badgeVariant="success"
         />
         <StatMetricCard
-          label="Contratos Desacoplados"
-          value={7}
-          helperText="Prontos para Supabase na Etapa 2"
-          badgeLabel="Arquitetura"
+          label="Carga Horária"
+          value={`${totalHours}h`}
+          helperText="Horas estimadas no catálogo ativo"
+          badgeLabel="Formação"
           badgeVariant="warning"
         />
       </Grid>
-
-      <Banner
-        status="info"
-        title="Quer validar tudo em 30 segundos?"
-        description="Acesse a Central de Demonstração ou use os atalhos na barra superior para entrar como aluno@demo.local, professor@demo.local ou admin@demo.local."
-        endContent={<Button size="sm" variant="primary" label="Abrir Central Demo" href="/demo" />}
-      />
 
       {/* Cursos em destaque */}
       <VStack gap={3}>
@@ -117,7 +115,7 @@ export function HomePage() {
           <VStack gap={1}>
             <Heading level={2}>Cursos em Destaque</Heading>
             <Text color="secondary" size="sm">
-              Conteúdo demonstrativo publicado pelos docentes fictícios da plataforma.
+              Trilhas publicadas pelos professores especialistas da plataforma.
             </Text>
           </VStack>
           <Button variant="secondary" label="Ver catálogo completo" href="/catalogo" />
@@ -128,7 +126,7 @@ export function HomePage() {
           error={error}
           isEmpty={courses.length === 0}
           emptyTitle="Nenhum curso publicado no momento"
-          emptyDescription="Publique um curso pelo perfil de Professor para vê-lo aqui."
+          emptyDescription="Novos cursos publicados pelos professores aparecerão automaticamente aqui."
           onRetry={() => void loadData()}
         >
           <Grid columns={{ minWidth: 280 }} gap={4}>
@@ -148,7 +146,12 @@ export function HomePage() {
 
         <Grid columns={{ minWidth: 240 }} gap={3}>
           {categories.map((cat) => (
-            <ClickableCard key={cat.id} label={cat.name} href={`/categorias/${cat.slug}`} padding={4}>
+            <ClickableCard
+              key={cat.id}
+              label={cat.name}
+              href={`/categorias/${cat.slug}`}
+              padding={4}
+            >
               <VStack gap={2}>
                 <HStack hAlign="between" vAlign="center">
                   <Icon icon="viewColumns" color="accent" />
@@ -164,43 +167,37 @@ export function HomePage() {
         </Grid>
       </VStack>
 
-      {/* Depoimentos simulados */}
+      {/* Pilares da plataforma */}
       <VStack gap={3}>
-        <Heading level={2}>Experiência Validada por Perfis (Simulado)</Heading>
+        <Heading level={2}>Como Funciona o Cortex</Heading>
         <Grid columns={{ minWidth: 260 }} gap={4}>
           <Card padding={4}>
             <VStack gap={2}>
-              <Badge label="Jornada do Aluno" variant="info" />
-              <Text size="sm">
-                “Consigo retomar exatamente a aula onde parei, acompanhar o progresso por módulo e
-                desbloquear badges assim que concluo 100% da trilha.”
-              </Text>
-              <Text size="xsm" color="secondary">
-                — Lucas Ferreira (aluno@demo.local)
+              <Badge label="Para Alunos" variant="info" />
+              <Heading level={3}>Estudo Contínuo e Gamificado</Heading>
+              <Text size="sm" color="secondary">
+                Retome exatamente da última aula assistida, baixe materiais complementares e
+                desbloqueie badges conforme avança nas trilhas.
               </Text>
             </VStack>
           </Card>
           <Card padding={4}>
             <VStack gap={2}>
-              <Badge label="Jornada do Professor" variant="purple" />
-              <Text size="sm">
-                “Organizar módulos, reordenar aulas, simular upload de materiais e visualizar o preview
-                como aluno torna a autoria rápida e segura.”
-              </Text>
-              <Text size="xsm" color="secondary">
-                — Prof. Rafael Mendes (professor@demo.local)
+              <Badge label="Para Professores" variant="purple" />
+              <Heading level={3}>Estúdio Completo de Autoria</Heading>
+              <Text size="sm" color="secondary">
+                Estruture cursos em módulos, publique aulas em vídeo ou Markdown, envie arquivos
+                complementares e acompanhe o progresso da turma.
               </Text>
             </VStack>
           </Card>
           <Card padding={4}>
             <VStack gap={2}>
-              <Badge label="Jornada do Admin" variant="warning" />
-              <Text size="sm">
-                “Moderação de cursos, criação de categorias, regras de badges e trilha de logs
-                simulados em um painel unificado.”
-              </Text>
-              <Text size="xsm" color="secondary">
-                — Helena Costa (admin@demo.local)
+              <Badge label="Governança" variant="warning" />
+              <Heading level={3}>Qualidade Curricular</Heading>
+              <Text size="sm" color="secondary">
+                Curadoria editorial, gestão de categorias, critérios de conquistas e auditoria
+                integrada em toda a jornada acadêmica.
               </Text>
             </VStack>
           </Card>

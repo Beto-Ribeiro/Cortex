@@ -36,8 +36,33 @@ interface MaterialWithCourse {
   lessonTitle: string;
 }
 
+const PREFS_STORAGE_KEY = 'cortex_student_prefs_v1';
+
+interface StudentPreferences {
+  autoplayNext: boolean;
+  achievementNotifications: boolean;
+  compactCurriculum: boolean;
+}
+
+function loadPreferences(): StudentPreferences {
+  try {
+    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) {
+      return { autoplayNext: true, achievementNotifications: true, compactCurriculum: false };
+    }
+    const parsed = JSON.parse(raw) as Partial<StudentPreferences>;
+    return {
+      autoplayNext: parsed.autoplayNext ?? true,
+      achievementNotifications: parsed.achievementNotifications ?? true,
+      compactCurriculum: parsed.compactCurriculum ?? false,
+    };
+  } catch {
+    return { autoplayNext: true, achievementNotifications: true, compactCurriculum: false };
+  }
+}
+
 export function StudentMaterialsPage() {
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const showToast = useToast();
   const [items, setItems] = useState<MaterialWithCourse[]>([]);
   const [search, setSearch] = useState('');
@@ -78,7 +103,7 @@ export function StudentMaterialsPage() {
 
   useEffect(() => {
     void loadMaterials();
-  }, [loadMaterials, demoVersion]);
+  }, [loadMaterials]);
 
   const filtered = items.filter((entry) => {
     if (!search.trim()) return true;
@@ -91,15 +116,22 @@ export function StudentMaterialsPage() {
   });
 
   async function handleDownload(materialId: string) {
-    const res = await services.files.simulateDownload(materialId);
-    showToast({ body: res.notice, type: 'info' });
+    try {
+      const res = await services.files.getMaterialDownloadUrl(materialId);
+      window.open(res.url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      showToast({
+        body: err instanceof Error ? err.message : 'Erro ao abrir material para download.',
+        type: 'error',
+      });
+    }
   }
 
   return (
     <VStack gap={5}>
       <PageHeader
         title="Materiais Complementares"
-        subtitle="Todos os PDFs, guias e pacotes de apoio disponíveis nos seus cursos matriculados."
+        subtitle="Todos os PDFs, guias e arquivos de apoio disponíveis nos seus cursos matriculados."
       />
 
       <TextInput
@@ -134,7 +166,7 @@ export function StudentMaterialsPage() {
                   <Button
                     size="sm"
                     variant="secondary"
-                    label="Baixar (Simulado)"
+                    label="Baixar Material"
                     onClick={() => void handleDownload(entry.material.id)}
                   />
                 }
@@ -148,7 +180,7 @@ export function StudentMaterialsPage() {
 }
 
 export function StudentProgressPage() {
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const [overall, setOverall] = useState<StudentOverallProgress | null>(null);
   const [enrollments, setEnrollments] = useState<EnrollmentWithCourse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -174,13 +206,13 @@ export function StudentProgressPage() {
 
   useEffect(() => {
     void loadProgress();
-  }, [loadProgress, demoVersion]);
+  }, [loadProgress]);
 
   return (
     <VStack gap={5}>
       <PageHeader
         title="Meu Progresso"
-        subtitle="Visão consolidada de evolução por curso e horas estimadas de estudo."
+        subtitle="Visão consolidada de evolução por curso e horas dedicadas ao estudo."
       />
 
       <DataStateWrapper
@@ -197,10 +229,7 @@ export function StudentProgressPage() {
             <Grid columns={{ minWidth: 200 }} gap={4}>
               <StatMetricCard label="Média Geral" value={`${overall.averageProgressPercent}%`} />
               <StatMetricCard label="Aulas Concluídas" value={overall.totalLessonsCompleted} />
-              <StatMetricCard
-                label="Horas Estudadas (Sim.)"
-                value={`${overall.estimatedHoursStudied}h`}
-              />
+              <StatMetricCard label="Horas Estudadas" value={`${overall.estimatedHoursStudied}h`} />
               <StatMetricCard label="Cursos Finalizados" value={overall.completedCoursesCount} />
             </Grid>
           )}
@@ -224,7 +253,8 @@ export function StudentProgressPage() {
                     variant={item.progress.isCompleted ? 'success' : 'accent'}
                   />
                   <Text size="sm" color="secondary">
-                    {item.progress.completedLessons} de {item.progress.totalLessons} aulas concluídas
+                    {item.progress.completedLessons} de {item.progress.totalLessons} aulas
+                    concluídas
                   </Text>
                 </VStack>
               </Card>
@@ -237,7 +267,7 @@ export function StudentProgressPage() {
 }
 
 export function StudentBadgesPage() {
-  const { currentUser, demoVersion } = useAuth();
+  const { currentUser } = useAuth();
   const [badges, setBadges] = useState<StudentBadgeStatus[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -258,7 +288,7 @@ export function StudentBadgesPage() {
 
   useEffect(() => {
     void loadBadges();
-  }, [loadBadges, demoVersion]);
+  }, [loadBadges]);
 
   const unlocked = badges.filter((b) => b.isUnlocked);
   const locked = badges.filter((b) => !b.isUnlocked);
@@ -267,7 +297,7 @@ export function StudentBadgesPage() {
     <VStack gap={5}>
       <PageHeader
         title="Meus Badges e Conquistas"
-        subtitle="Medalhas desbloqueadas automaticamente no modo de demonstração (concessão real server-side planejada para a Etapa 2)."
+        subtitle="Medalhas desbloqueadas automaticamente conforme você avança nas aulas e conclui cursos."
       />
 
       <DataStateWrapper
@@ -299,7 +329,7 @@ export function StudentBadgesPage() {
               <Banner
                 status="success"
                 title="Coleção completa!"
-                description="Você desbloqueou todos os badges simulados disponíveis."
+                description="Você desbloqueou todos os badges disponíveis na plataforma."
               />
             ) : (
               <Grid columns={{ minWidth: 250 }} gap={4}>
@@ -353,8 +383,13 @@ export function StudentProfilePage() {
       });
       await refreshCurrentUser();
       showToast({
-        body: 'Perfil atualizado na sessão de demonstração.',
+        body: 'Perfil atualizado com sucesso.',
         type: 'info',
+      });
+    } catch (err) {
+      showToast({
+        body: err instanceof Error ? err.message : 'Erro ao atualizar perfil.',
+        type: 'error',
       });
     } finally {
       setIsSaving(false);
@@ -365,7 +400,7 @@ export function StudentProfilePage() {
     <VStack gap={5}>
       <PageHeader
         title="Meu Perfil"
-        subtitle="Edite suas informações exibidas no ambiente de demonstração."
+        subtitle="Gerencie suas informações acadêmicas e profissionais na plataforma."
       />
 
       <Card padding={5} maxWidth={680}>
@@ -378,7 +413,7 @@ export function StudentProfilePage() {
               onChange={setName}
               status={nameError ? { type: 'error', message: nameError } : undefined}
             />
-            <TextInput label="E-mail (conta demo)" value={currentUser?.email ?? ''} isReadOnly />
+            <TextInput label="E-mail da conta" value={currentUser?.email ?? ''} isReadOnly />
             <TextInput
               label="Título / Ocupação"
               value={title}
@@ -414,13 +449,16 @@ export function StudentProfilePage() {
 
 export function StudentSettingsPage() {
   const showToast = useToast();
-  const [autoplayNext, setAutoplayNext] = useState(true);
-  const [emailNotifications, setEmailNotifications] = useState(false);
-  const [compactCurriculum, setCompactCurriculum] = useState(false);
+  const [prefs, setPrefs] = useState<StudentPreferences>(() => loadPreferences());
 
   function handleSave() {
+    try {
+      window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+      // ignore storage quota errors
+    }
     showToast({
-      body: 'Preferências visuais atualizadas localmente (Demonstração).',
+      body: 'Preferências de estudo salvas.',
       type: 'info',
     });
   }
@@ -429,7 +467,7 @@ export function StudentSettingsPage() {
     <VStack gap={5}>
       <PageHeader
         title="Configurações do Aluno"
-        subtitle="Ajuste preferências locais da sua experiência de estudo."
+        subtitle="Ajuste preferências da sua experiência de estudo."
       />
 
       <Card padding={5} maxWidth={680}>
@@ -437,20 +475,20 @@ export function StudentSettingsPage() {
           <Switch
             label="Avançar automaticamente para a próxima aula"
             description="Sugere a aula seguinte imediatamente ao marcar a atual como concluída."
-            value={autoplayNext}
-            onChange={setAutoplayNext}
+            value={prefs.autoplayNext}
+            onChange={(val) => setPrefs((p) => ({ ...p, autoplayNext: val }))}
           />
           <Switch
             label="Notificações visuais de conquistas"
             description="Exibe diálogo celebratório ao desbloquear um novo badge."
-            value={emailNotifications}
-            onChange={setEmailNotifications}
+            value={prefs.achievementNotifications}
+            onChange={(val) => setPrefs((p) => ({ ...p, achievementNotifications: val }))}
           />
           <Switch
             label="Modo compacto na lista de módulos"
-            description="Reduz o espaçamento vertical na barra lateral do player."
-            value={compactCurriculum}
-            onChange={setCompactCurriculum}
+            description="Reduz o espaçamento vertical na barra lateral do visualizador de aula."
+            value={prefs.compactCurriculum}
+            onChange={(val) => setPrefs((p) => ({ ...p, compactCurriculum: val }))}
           />
           <HStack>
             <Button variant="primary" label="Salvar Preferências" onClick={handleSave} />

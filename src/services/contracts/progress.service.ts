@@ -6,11 +6,6 @@ import type {
   TeacherDashboardMetrics,
 } from '@/types/dto.types';
 
-/**
- * Contrato de progresso e indicadores.
- * Etapa 1: implementado por MockProgressService.
- * PLANEJADO PARA A ETAPA 2: sera implementado por SupabaseProgressService.
- */
 export interface ProgressService {
   getCourseProgress(studentId: string, courseId: string): Promise<CourseProgressSummary>;
   getStudentOverallProgress(studentId: string): Promise<StudentOverallProgress>;

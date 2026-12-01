@@ -57,7 +57,7 @@ export function BadgeCard({ item }: { item: StudentBadgeStatus }) {
         <VStack gap={1}>
           {isUnlocked ? (
             <Text size="xsm" color="accent" weight="medium">
-              Desbloqueado em {formatDatePtBr(awardedAt)} (Simulado)
+              Desbloqueado em {formatDatePtBr(awardedAt)}
             </Text>
           ) : (
             <>

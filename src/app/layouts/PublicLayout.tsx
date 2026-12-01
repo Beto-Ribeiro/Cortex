@@ -9,7 +9,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { TopNav, TopNavItem } from '@astryxdesign/core/TopNav';
 import { VStack } from '@astryxdesign/core/VStack';
 import { CortexLogo } from '@/components/common/CortexLogo';
-import { DemoEnvironmentBanner } from '@/components/common/DemoEnvironmentBanner';
+import { PlatformMaintenanceBanner } from '@/components/common/PlatformMaintenanceBanner';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import type { UserRole } from '@/types/domain.types';
 
@@ -21,14 +21,15 @@ const ROLE_DASHBOARD_MAP: Record<UserRole, { label: string; href: string }> = {
 
 export function PublicLayout() {
   const { pathname } = useLocation();
-  const { currentUser } = useAuth();
+  const { currentUser, platformSettings } = useAuth();
   const panelLink = currentUser ? ROLE_DASHBOARD_MAP[currentUser.role] : null;
+  const allowRegistration = platformSettings?.allowSelfRegistration ?? true;
 
   return (
     <AppShell
       height="auto"
       variant="elevated"
-      banner={<DemoEnvironmentBanner />}
+      banner={<PlatformMaintenanceBanner />}
       topNav={
         <TopNav
           label="Navegação principal"
@@ -52,17 +53,21 @@ export function PublicLayout() {
               />
               <TopNavItem label="Sobre" href="/sobre" isSelected={pathname === '/sobre'} />
               <TopNavItem label="Contato" href="/contato" isSelected={pathname === '/contato'} />
-              <TopNavItem label="Modo Demo" href="/demo" isSelected={pathname === '/demo'} />
             </>
           }
           endContent={
             <HStack gap={2} vAlign="center">
               {panelLink ? (
-                <Button size="sm" variant="primary" label={panelLink.label} href={panelLink.href} />
+                <>
+                  <Button size="sm" variant="primary" label={panelLink.label} href={panelLink.href} />
+                  <Button size="sm" variant="ghost" label="Sair" href="/logout" />
+                </>
               ) : (
                 <>
                   <Button size="sm" variant="secondary" label="Entrar" href="/login" />
-                  <Button size="sm" variant="primary" label="Criar Conta" href="/cadastro" />
+                  {allowRegistration && (
+                    <Button size="sm" variant="primary" label="Criar Conta" href="/cadastro" />
+                  )}
                 </>
               )}
             </HStack>
@@ -71,7 +76,13 @@ export function PublicLayout() {
       }
     >
       <VStack gap={6} minHeight="75dvh" vAlign="between">
-        <Section variant="transparent" paddingBlock={4} paddingInline={4} maxWidth={1280} width="100%">
+        <Section
+          variant="transparent"
+          paddingBlock={4}
+          paddingInline={4}
+          maxWidth={1280}
+          width="100%"
+        >
           <Outlet />
         </Section>
 
@@ -81,12 +92,15 @@ export function PublicLayout() {
               <HStack gap={3} vAlign="center">
                 <CortexLogo size="sm" />
                 <Text size="sm" color="secondary">
-                  Plataforma Educacional — Etapa 1 (Frontend em Demonstração)
+                  {platformSettings?.platformName ?? 'Cortex LMS'} — Plataforma de Ensino Estruturado
                 </Text>
               </HStack>
               <HStack gap={4} wrap="wrap">
                 <Link href="/catalogo" size="sm">
                   Catálogo
+                </Link>
+                <Link href="/categorias" size="sm">
+                  Categorias
                 </Link>
                 <Link href="/sobre" size="sm">
                   Sobre
@@ -100,14 +114,11 @@ export function PublicLayout() {
                 <Link href="/privacidade" size="sm">
                   Privacidade
                 </Link>
-                <Link href="/demo" size="sm">
-                  Central Demo
-                </Link>
               </HStack>
             </HStack>
             <Divider />
             <Text size="xsm" color="secondary">
-              MODO DE DEMONSTRAÇÃO - DADOS NÃO PERSISTIDOS NO BACKEND. Integração Supabase planejada exclusivamente para a Etapa 2.
+              © 2026 {platformSettings?.platformName ?? 'Cortex LMS'}. Todos os direitos reservados.
             </Text>
           </VStack>
         </Section>
